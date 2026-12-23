@@ -1,0 +1,131 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Collector\Media;
+use App\Collector\Sweep;
+use App\Collector\Tasks;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
+
+class AdminController extends Controller
+{
+    public function index(): View
+    {
+        $now = now();
+        $sweeps = DB::table('varrimento')->latest('id')->limit(8)->get();
+        $success = DB::table('varrimento')->whereNotNull('terminado_em')->whereNull('erro')->latest('id')->first();
+        $previous = $success
+            ? DB::table('varrimento')->where('id', '<', $success->id)->whereNotNull('terminado_em')->whereNull('erro')->latest('id')->first()
+            : null;
+        $requests = DB::table('pedido')->where('iniciado_em', '>=', $now->copy()->subMinutes(10))
+            ->selectRaw('count(*) as total, count(*) filter (where erro is not null or http >= 400) as errors')->first();
+        $backlog = DB::table('tarefa')->where('executar_em', '<=', $now);
+        $tasks = (clone $backlog)->orWhereNotNull('ultimo_erro')->orderBy('prioridade')->orderBy('executar_em')->limit(30)->get();
+        $closingDelay = (clone $backlog)->whereIn('tipo', ['fecho', 'ultima_hora', 'final'])
+            ->selectRaw('percentile_cont(0.95) within group (order by extract(epoch from (now() - executar_em))) as delay')->value('delay');
+        $alerts = DB::table('alerta')->whereNull('resolvido_em')->latest('ultima_ocorrencia')->limit(30)->get();
+        $links = DB::table('ligacao_candidata as c')->join('evento as e', 'e.id', '=', 'c.evento_id')
+            ->where('c.estado', 'pendente')->latest('c.id')->limit(30)->get(['c.*', 'e.referencia']);
+        $failures = DB::table('pedido')->where(fn ($query) => $query->whereNotNull('erro')->orWhere('http', '>=', 400))
+            ->latest('iniciado_em')->limit(15)->get();
+        $pending = DB::table('evento')->where('estado', 'por_confirmar')
+            ->where('saida_em', '<', $now->copy()->subHours(48))->count();
+        $metrics = [
+            'backlog' => $backlog->count(), 'closing' => $closingDelay, 'pending' => $pending,
+            'errorRate' => $requests->total ? (100 * $requests->errors / $requests->total) : null,
+            'stale' => $success && Date::parse($success->terminado_em)->lt($now->copy()->subMinutes(15)),
+            'drop' => $previous?->total && $success->total < 0.7 * $previous->total,
+        ];
+
+        return view('admin.index', compact('sweeps', 'success', 'tasks', 'alerts', 'links', 'failures', 'metrics'));
+    }
+
+    public function sweep(Sweep $sweep): RedirectResponse
+    {
+        $id = $sweep->start();
+
+        return back()->with('status', $id ? 'Varrimento agendado.' : 'Já existe um varrimento em curso.');
+    }
+
+    public function retry(int $id, Tasks $tasks): RedirectResponse
+    {
+        return back()->with('status', $tasks->retry($id) ? 'Tarefa reagendada.' : 'A tarefa já não está disponível.');
+    }
+
+    public function resolve(int $id): RedirectResponse
+    {
+        DB::table('alerta')->where('id', $id)->whereNull('resolvido_em')->update(['resolvido_em' => now()]);
+
+        return back()->with('status', 'Alerta marcado como resolvido.');
+    }
+
+    public function review(Request $request, int $id): RedirectResponse
+    {
+        $decision = $request->validate(['decisao' => 'required|in:aceitar,rejeitar'])['decisao'];
+        DB::transaction(function () use ($id, $decision): void {
+            $candidate = DB::table('ligacao_candidata')->find($id);
+            abort_unless($candidate, 404);
+            DB::table('evento')->where('id', $candidate->evento_id)->lockForUpdate()->first();
+            $candidate = DB::table('ligacao_candidata')->where('id', $id)->lockForUpdate()->first();
+            abort_unless($candidate->estado === 'pendente', 409);
+
+            if ($decision === 'aceitar') {
+                $this->setLink($candidate->evento_id, $candidate->imovel_id);
+            } else {
+                DB::table('ligacao_candidata')->where('id', $id)->update(['estado' => 'rejeitada']);
+            }
+        });
+
+        return back()->with('status', 'Revisão guardada.');
+    }
+
+    public function link(Request $request, int $id): RedirectResponse
+    {
+        $property = $request->validate(['imovel' => 'nullable|integer|exists:imovel,id'])['imovel'] ?? null;
+        DB::transaction(function () use ($id, $property): void {
+            abort_unless(DB::table('evento')->where('id', $id)->lockForUpdate()->first(), 404);
+            $this->setLink($id, $property === null ? null : (int) $property);
+        });
+
+        return back()->with('status', 'Ligação atualizada.');
+    }
+
+    public function photo(Request $request, int $id, Media $media): RedirectResponse
+    {
+        $action = $request->validate(['acao' => 'required|in:ocultar,repor,remover'])['acao'];
+        abort_unless(DB::table('media')->where('id', $id)->exists(), 404);
+        if ($action === 'remover') {
+            $media->remove($id);
+
+            return back()->with('status', 'Fotografia removida.');
+        }
+
+        $photo = DB::table('media')->where('id', $id);
+        if ($action === 'repor') {
+            abort_unless($photo->whereNotNull('ficheiro_uri')->update(['removido_em' => null]), 409);
+
+            return back()->with('status', 'Fotografia reposta.');
+        }
+        $photo->update(['removido_em' => now()]);
+
+        return back()->with('status', 'Fotografia ocultada.');
+    }
+
+    private function setLink(int $event, ?int $property): void
+    {
+        DB::table('evento')->where('id', $event)->update([
+            'imovel_id' => $property, 'ligacao_manual' => true,
+        ]);
+        DB::table('ligacao_candidata')->where('evento_id', $event)->where('estado', 'pendente')->update(['estado' => 'rejeitada']);
+        if ($property !== null) {
+            DB::table('ligacao_candidata')->updateOrInsert(
+                ['evento_id' => $event, 'imovel_id' => $property],
+                ['metodo' => 'manual', 'confianca' => 1, 'estado' => 'aceite'],
+            );
+        }
+    }
+}

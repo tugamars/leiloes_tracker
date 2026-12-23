@@ -1,0 +1,36 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+class ArchiveWebTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_private_web_pages_and_admin_permissions(): void
+    {
+        $this->withoutVite();
+        $reader = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $id = DB::table('evento')->insertGetId([
+            'referencia' => 'LO2222026', 'tipo_id' => 1, 'modalidade' => 1,
+            'estado' => 'em_curso', 'titulo' => 'Moradia de demonstração', 'lance_atual' => 120000,
+            'latitude' => 38.7, 'longitude' => -9.14,
+        ]);
+        DB::table('lance')->insert([
+            'evento_id' => $id, 'valor' => 120000, 'origem' => 'detalhe', 'visto_em' => now(),
+        ]);
+
+        $this->get('/')->assertRedirect(route('login'));
+        $this->get('/entrar')->assertOk()->assertSee('Iniciar sessão');
+        $this->actingAs($reader)->get('/')->assertOk()->assertSee('Moradia de demonstração');
+        $this->get('/eventos/LO2222026')->assertOk()->assertSee('120 000,00');
+        $this->get('/analise')->assertOk()->assertSee('Sem grupos com dados suficientes');
+        $this->get('/admin')->assertForbidden();
+        $this->actingAs($admin)->get('/admin')->assertOk()->assertSee('Fila de recolha');
+    }
+}
