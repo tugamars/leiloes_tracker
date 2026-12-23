@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Detalhe",
+  "type": "object",
+  "required": [
+    "item",
+    "errors",
+    "exception"
+  ],
+  "properties": {
+    "messages": {
+      "type": "boolean"
+    },
+    "errors": {
+      "type": "boolean"
+    },
+    "exception": {
+      "type": "boolean"
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "referencia",
+        "modalidadeId",
+        "valorBase",
+        "valorMinimo",
+        "lanceAtual",
+        "dataInicio",
+        "dataFim",
+        "cancelado",
+        "terminado",
+        "iniciado"
+      ],
+      "properties": {
+        "referencia": {
+          "type": "string",
+          "pattern": "^(LO|NP)[0-9]+$"
+        },
+        "modalidadeId": {
+          "type": "integer"
+        },
+        "valorBase": {
+          "type": "number"
+        },
+        "valorMinimo": {
+          "type": "number"
+        },
+        "lanceAtual": {
+          "type": "number"
+        },
+        "dataInicio": {
+          "type": "string"
+        },
+        "dataFim": {
+          "type": "string"
+        },
+        "cancelado": {
+          "type": "boolean"
+        },
+        "terminado": {
+          "type": "boolean"
+        },
+        "iniciado": {
+          "type": "boolean"
+        },
+        "lanceAtualId": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "informacaoMinima": {
+          "type": "boolean"
+        },
+        "valorAbertura": {
+          "type": "number"
+        },
+        "dataFimInicial": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

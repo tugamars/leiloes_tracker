@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Listagem",
+  "type": "object",
+  "required": [
+    "list",
+    "errors",
+    "exception",
+    "pagination"
+  ],
+  "properties": {
+    "messages": {
+      "type": "boolean"
+    },
+    "errors": {
+      "type": "boolean"
+    },
+    "exception": {
+      "type": "boolean"
+    },
+    "list": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "required": [
+          "referencia",
+          "modalidadeId",
+          "valorBase",
+          "valorMinimo",
+          "lanceAtual",
+          "dataInicio",
+          "dataFim",
+          "cancelado",
+          "terminado",
+          "iniciado"
+        ],
+        "properties": {
+          "referencia": {
+            "type": "string",
+            "pattern": "^(LO|NP)[0-9]+$"
+          },
+          "modalidadeId": {
+            "type": "integer"
+          },
+          "valorBase": {
+            "type": "number"
+          },
+          "valorMinimo": {
+            "type": "number"
+          },
+          "lanceAtual": {
+            "type": "number"
+          },
+          "dataInicio": {
+            "type": "string"
+          },
+          "dataFim": {
+            "type": "string"
+          },
+          "cancelado": {
+            "type": "boolean"
+          },
+          "terminado": {
+            "type": "boolean"
+          },
+          "iniciado": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "pagination": {
+      "type": "object",
+      "required": [
+        "first",
+        "rows",
+        "total"
+      ],
+      "properties": {
+        "first": {
+          "type": "integer"
+        },
+        "rows": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

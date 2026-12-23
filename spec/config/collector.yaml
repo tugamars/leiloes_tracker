@@ -1,0 +1,23 @@
+base_url: https://www.e-leiloes.pt/api
+headers: { Accept: application/json, Content-Type: application/json, lang: pt }
+tipo: 1
+page_size: 12            # máximo da fonte
+timeout_s: 20
+retries: { max: 5, backoff_base_s: 2, backoff_max_s: 300 }
+rate:
+  normal_rps: 1
+  closing_rps: 5         # ajustar após medição
+  media_rps: 1
+  max_concurrency: 4
+schedule:
+  sweep_interval_s: 300
+  detail_refresh_s: 86400
+  last_hour_poll_s: 60
+  last_5min_poll_s: 10
+  post_close_checks_s: [0, 3600, 86400, 604800]
+alerts:
+  error_rate: 0.05
+  total_drop: 0.30
+secrets:                 # só por variável de ambiente
+  - DATABASE_URL
+  - PROCESS_HMAC_KEY
