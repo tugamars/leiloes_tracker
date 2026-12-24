@@ -26,7 +26,7 @@
     }
   },
   "require": {
-    "php": "^8.4",
+    "php": "~8.4.0 || ~8.5.0",
     "ext-bcmath": "*",
     "ext-gd": "*",
     "ext-intl": "*",
