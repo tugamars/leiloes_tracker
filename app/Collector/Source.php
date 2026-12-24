@@ -49,7 +49,17 @@ final class Source
             throw new SourceFailure('referencia_invalida');
         }
 
-        return $this->json("/Eventos/$reference/", [], $closing, fn (array $body) => $this->validItem($body['item'] ?? null) && $body['item']['referencia'] === $reference)['item'];
+        return $this->json("/Eventos/$reference/", [], $closing, function (array $body) use ($reference): bool {
+            $item = $body['item'] ?? null;
+            if (! $this->validItem($item) || $item['referencia'] !== $reference) {
+                return false;
+            }
+            if (($item['informacaoMinima'] ?? false) === true) {
+                return true;
+            }
+
+            return is_int($item['tipoId'] ?? null) && is_string($item['titulo'] ?? null) && trim($item['titulo']) !== '';
+        })['item'];
     }
 
     public function media(string $path): string
@@ -149,7 +159,7 @@ final class Source
         try {
             $response = Http::timeout((int) config('collector.timeout'))
                 ->connectTimeout(5)->withoutRedirecting()
-                ->withOptions(['stream' => true])
+                ->withOptions(['stream' => true, 'read_timeout' => (int) config('collector.timeout')])
                 ->withHeaders(['Accept' => $rate === 'media' ? 'image/*' : 'application/json',
                     'Content-Type' => 'application/json', 'lang' => 'pt',
                     'Referer' => 'https://www.e-leiloes.pt/eventos?tipo=1'])
@@ -221,9 +231,17 @@ final class Source
     {
         $stream = $response->toPsrResponse()->getBody();
         $body = '';
+        $deadline = microtime(true) + (int) config('collector.timeout');
         try {
             while (! $stream->eof()) {
-                $chunk = $stream->read(65536);
+                try {
+                    $chunk = $stream->read(65536);
+                } catch (\RuntimeException) {
+                    throw new SourceFailure('ligacao', 200);
+                }
+                if (microtime(true) > $deadline) {
+                    throw new SourceFailure('ligacao', 200);
+                }
                 if ($chunk === '' && ! $stream->eof()) {
                     throw new SourceFailure('ligacao', 200);
                 }
