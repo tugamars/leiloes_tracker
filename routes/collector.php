@@ -1,6 +1,7 @@
 <?php
 
 use App\Collector\Archive;
+use App\Collector\ArchiveCatalog;
 use App\Collector\Ingest;
 use App\Collector\Media;
 use App\Collector\Source;
@@ -25,15 +26,21 @@ Artisan::command('collector:plan', function (Worker $worker): int {
     return 0;
 })->purpose('Agendar detalhes de rotina e consultas de fecho.');
 
-Artisan::command('collector:work {--once} {--max-time=3600}', function (Worker $worker): int {
+Artisan::command('collector:work {--once} {--max-time=3600} {--lane=all}', function (Worker $worker): int {
+    $lane = $this->option('lane');
+    if (! in_array($lane, ['all', 'events', 'media'], true)) {
+        $this->error('Indique all, events ou media em --lane.');
+
+        return 1;
+    }
     if ($this->option('once')) {
-        $worker->runOne();
+        $worker->runOne($lane);
 
         return 0;
     }
     $until = microtime(true) + max(1, (int) $this->option('max-time'));
     while (microtime(true) < $until) {
-        if (! $worker->runOne()) {
+        if (! $worker->runOne($lane)) {
             usleep(300_000);
         }
     }
@@ -75,7 +82,11 @@ Artisan::command('collector:fixtures', function (Ingest $ingest): int {
     return 0;
 })->purpose('Importar as amostras anonimizadas sem consultar a fonte.');
 
-Artisan::command('collector:replay', function (Archive $archive, Ingest $ingest, Media $media): int {
+Artisan::command('collector:catalog', function (ArchiveCatalog $catalog): void {
+    $catalog->snapshot();
+})->purpose('Guardar o catálogo de recuperação no disco do arquivo.');
+
+Artisan::command('collector:replay {--catalog : Ler apenas o catálogo e os objetos do arquivo}', function (Archive $archive, ArchiveCatalog $catalog, Ingest $ingest, Media $media): int {
     $url = config('collector.replay_db_url');
     if (! $url) {
         $this->error('Defina COLLECTOR_REPLAY_DB_URL para uma base de dados de destino já migrada e vazia.');
@@ -86,30 +97,49 @@ Artisan::command('collector:replay', function (Archive $archive, Ingest $ingest,
     $source = DB::connection($default);
     config(['database.connections.collector_replay' => [...config("database.connections.$default"), 'url' => $url]]);
     $target = DB::connection('collector_replay');
+    $offline = $this->option('catalog');
     if ($target->table('evento')->exists() || $target->table('arquivo')->exists() ||
-        $target->selectOne('SELECT current_database() AS name')->name === $source->selectOne('SELECT current_database() AS name')->name) {
+        (! $offline && $target->selectOne('SELECT current_database() AS name')->name === $source->selectOne('SELECT current_database() AS name')->name)) {
         $this->error('Use uma base de destino vazia com um nome distinto.');
 
         return 1;
     }
     $count = 0;
-    foreach ($source->table('arquivo')->lazyById(250) as $entry) {
-        $data = $archive->read($entry->uri);
-        DB::setDefaultConnection('collector_replay');
-        try {
-            $at = CarbonImmutable::parse($entry->observado_em);
-            match ($entry->origem) {
-                'por_confirmar' => $ingest->markUnconfirmed($entry->referencia, $at, $entry->uri),
-                'falha_cobertura' => $ingest->markGap($entry->referencia, $at, $entry->uri),
-                'saidas' => $ingest->archiveDepartures($data, $at, $entry->uri),
-                'media', 'media_removida' => $media->restore($entry->origem, $entry->referencia, $entry->observado_em, $entry->uri, $data),
-                default => $ingest->restore($entry->origem, $entry->referencia, $at, $entry->uri, $data),
-            };
-        } finally {
-            DB::setDefaultConnection($default);
+    $records = $offline ? $catalog->records() : $source->table('arquivo')->lazyById(250)->map(fn ($entry) => (object) ['entrada' => $entry]);
+    $target->transaction(function () use ($records, $archive, $ingest, $media, $default, $target, $offline, $source, &$count): void {
+        $target->select("SELECT pg_advisory_xact_lock(hashtext('leiloes:replay'))");
+        if ($target->table('evento')->exists() || $target->table('arquivo')->exists()) {
+            throw new RuntimeException('A base de destino já contém dados.');
         }
-        $count++;
-    }
+        if (! $offline) {
+            foreach ($source->table('territorio')->selectRaw('dicofre, distrito, concelho, freguesia, ST_AsEWKT(geom) AS geometria')->orderBy('dicofre')->cursor() as $territory) {
+                $target->statement('INSERT INTO territorio VALUES (?, ?, ?, ?, ST_GeomFromEWKT(?)) ON CONFLICT (dicofre) DO NOTHING', array_values((array) $territory));
+            }
+        }
+        foreach ($records as $record) {
+            if (isset($record->territorio)) {
+                $target->statement('INSERT INTO territorio VALUES (?, ?, ?, ?, ST_GeomFromEWKT(?)) ON CONFLICT (dicofre) DO NOTHING', array_values((array) $record->territorio));
+
+                continue;
+            }
+            $entry = $record->entrada;
+            $data = $archive->read($entry->uri);
+            DB::setDefaultConnection('collector_replay');
+            try {
+                $at = CarbonImmutable::parse($entry->observado_em);
+                match ($entry->origem) {
+                    'por_confirmar' => $ingest->markUnconfirmed($entry->referencia, $at, $entry->uri),
+                    'falha_cobertura' => $ingest->markGap($entry->referencia, $at, $entry->uri),
+                    'saidas' => $ingest->archiveDepartures($data, $at, $entry->uri),
+                    'media', 'media_removida', 'media_ocultada', 'media_reposta' => $media->restore($entry->origem, $entry->referencia, $entry->observado_em, $entry->uri, $data),
+                    default => $ingest->restore($entry->origem, $entry->referencia, $at, $entry->uri, $data),
+                };
+            } finally {
+                DB::setDefaultConnection($default);
+            }
+            $count++;
+        }
+    });
     $this->info("$count entradas processadas.");
 
     return 0;
@@ -118,4 +148,5 @@ Artisan::command('collector:replay', function (Archive $archive, Ingest $ingest,
 if (config('collector.enabled')) {
     Schedule::command('collector:sweep')->everyFiveMinutes()->onOneServer();
     Schedule::command('collector:plan')->everyMinute()->onOneServer()->withoutOverlapping();
+    Schedule::command('collector:catalog')->hourly()->onOneServer()->withoutOverlapping();
 }
