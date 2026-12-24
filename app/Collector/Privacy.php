@@ -11,7 +11,7 @@ final class Privacy
         'titulo', 'descricao', 'observacoes', 'tipo', 'subtipo', 'tipologia', 'moradaDistrito',
         'moradaConcelho', 'moradaFreguesia', 'morada', 'moradaNumero', 'moradaAndar', 'moradaCP',
         'processoComarca', 'processoComarcaCodigo', 'processoTribunal', 'gestorTipo',
-        'gestorCedula', 'cerimoniaLocal', 'cerimoniaMorada',
+        'gestorCedula', 'cerimoniaLocal', 'cerimoniaMorada', 'matricula', 'osae360',
     ];
 
     private const NUMERIC = [
@@ -31,12 +31,13 @@ final class Privacy
     private const OMITTED = [
         'executados', 'gestorNome', 'gestorEmail', 'gestorTelefone', 'gestorFax', 'gestorMorada',
         'gestorHorario', 'gestorComarca', 'gestorTribunal', 'favorito', 'licitado', 'primeiraProposta',
-        'infoEnviados', 'infoRespondidos', 'processoId', 'processoNumero', 'matricula', 'osae360',
+        'infoEnviados', 'infoRespondidos', 'processoId', 'processoNumero',
     ];
 
     public function sanitize(array $item, bool $quarantine = false): array
     {
-        $executados = is_string($item['executados'] ?? null) ? json_decode($item['executados'], true) : null;
+        $executados = $item['executados'] ?? null;
+        $executados = is_string($executados) ? json_decode($executados, true) : $executados;
         $people = is_array($executados) ? array_column($executados, 'nome') : [];
         $people[] = $item['gestorNome'] ?? null;
         $names = $this->names($people);
@@ -89,22 +90,35 @@ final class Privacy
                 $safe[$key] = $this->collection($key, $item[$key], $names);
             }
         }
+        foreach (array_diff(array_keys($item), $this->knownFields()) as $key) {
+            if ($this->safeUnknownKey($key) && is_bool($item[$key])) {
+                $safe['campos_extra'][$key] = $item[$key];
+            }
+        }
 
         return $safe;
     }
 
     public function unknown(array $item): array
     {
-        $known = [
+        return array_map(
+            fn ($key) => $this->safeUnknownKey($key) ? $key : hash('sha256', (string) $key),
+            array_diff(array_keys($item), $this->knownFields()),
+        );
+    }
+
+    private function knownFields(): array
+    {
+        return [
             ...self::TEXT, ...self::NUMERIC, ...self::IDS, ...self::FLAGS, ...self::TIMES, ...self::OMITTED,
             'referencia', 'capa', 'fotos', 'descPredial', 'onus', 'anexos', 'visitas',
         ];
+    }
 
-        return array_map(
-            fn ($key) => is_string($key) && preg_match('/^[a-zA-Z][a-zA-Z_]{1,60}$/D', $key) &&
-                ! preg_match('/nome|email|telefone|nif|morada|contacto/i', $key) ? $key : hash('sha256', (string) $key),
-            array_diff(array_keys($item), $known),
-        );
+    private function safeUnknownKey(mixed $key): bool
+    {
+        return is_string($key) && preg_match('/^[a-zA-Z][a-zA-Z_]{1,60}$/D', $key) &&
+            ! preg_match('/nome|email|telefone|nif|morada|contacto|pessoa|executad|gestor|token|sessao|senha|processo|identifica|nascimento/i', $key);
     }
 
     public function path(mixed $value): ?string
