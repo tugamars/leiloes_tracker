@@ -2,20 +2,64 @@
 
 namespace App\Collector;
 
+use Composer\CaBundle\CaBundle;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use JsonException;
+use RuntimeException;
 
 final class Source
 {
+    private ?string $caBundle = null;
+
     public function __construct(
         private readonly Privacy $privacy,
         private readonly Archive $archive,
         private readonly Signals $signals,
     ) {}
+
+    public function __destruct()
+    {
+        if ($this->caBundle !== null) {
+            @unlink($this->caBundle);
+        }
+    }
+
+    private function tlsVerification(): string|bool
+    {
+        $url = parse_url(config('collector.base_url'));
+        if (($url['scheme'] ?? null) !== 'https' || strtolower($url['host'] ?? '') !== 'www.e-leiloes.pt' ||
+            (isset($url['port']) && $url['port'] !== 443)) {
+            return true;
+        }
+
+        if ($this->caBundle !== null) {
+            return $this->caBundle;
+        }
+
+        $system = CaBundle::getSystemCaRootBundlePath();
+        $roots = file_get_contents(is_file($system) ? $system : CaBundle::getBundledCaBundlePath());
+        $intermediate = file_get_contents(resource_path('certificates/sectigo-dv-r36.pem'));
+        if ($roots === false || $intermediate === false ||
+            openssl_x509_fingerprint($intermediate, 'sha256') !== '8c54c334b66ba4e426772af4a3f9136c19a1aec729fdb28c535c07a5a4ef22e0') {
+            throw new RuntimeException('Não foi possível carregar o certificado da fonte.');
+        }
+
+        $path = tempnam(sys_get_temp_dir(), 'leiloes-ca-');
+        if ($path === false) {
+            throw new RuntimeException('Não foi possível criar o conjunto de certificados.');
+        }
+        $bundle = $roots."\n".$intermediate;
+        if (file_put_contents($path, $bundle) !== strlen($bundle)) {
+            @unlink($path);
+            throw new RuntimeException('Não foi possível guardar o conjunto de certificados.');
+        }
+
+        return $this->caBundle = $path;
+    }
 
     public function listing(int $offset): array
     {
@@ -159,7 +203,7 @@ final class Source
         try {
             $response = Http::timeout((int) config('collector.timeout'))
                 ->connectTimeout(5)->withoutRedirecting()
-                ->withOptions(['stream' => true, 'read_timeout' => (int) config('collector.timeout')])
+                ->withOptions(['stream' => true, 'read_timeout' => (int) config('collector.timeout'), 'verify' => $this->tlsVerification()])
                 ->withHeaders(['Accept' => $rate === 'media' ? 'image/*' : 'application/json',
                     'Content-Type' => 'application/json', 'lang' => 'pt',
                     'Referer' => 'https://www.e-leiloes.pt/eventos?tipo=1'])
