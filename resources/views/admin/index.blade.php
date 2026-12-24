@@ -17,6 +17,9 @@
     </div>
     <div class="panel metric"><span>Erros nos últimos 10 min</span><strong class="{{ $metrics['errorRate'] > 5 ? 'warning' : '' }}">{{ $metrics['errorRate'] === null ? '—' : Display::number($metrics['errorRate'], 1).'%' }}</strong></div>
     <div class="panel metric"><span>Por confirmar há mais de 48 h</span><strong class="{{ $metrics['pending'] > 20 ? 'warning' : '' }}">{{ Display::number($metrics['pending']) }}</strong></div>
+    <div class="panel metric"><span>Sem ficha completa após 30 min</span><strong class="{{ $metrics['incomplete'] > 0 ? 'warning' : '' }}">{{ Display::number($metrics['incomplete']) }}</strong>
+        <span>{{ Display::number($metrics['late']) }} fichas recolhidas após o prazo</span>
+    </div>
 </div>
 
 <section class="panel pad">

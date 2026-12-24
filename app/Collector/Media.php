@@ -85,6 +85,10 @@ final class Media
                 ->where('caminho', $data['caminho']);
             if ($origin === 'media_removida') {
                 $query->update(['removido_em' => $at, 'ficheiro_uri' => null]);
+            } elseif ($origin === 'media_ocultada') {
+                $query->update(['removido_em' => $at]);
+            } elseif ($origin === 'media_reposta') {
+                $query->whereNotNull('ficheiro_uri')->update(['removido_em' => null]);
             } elseif (preg_match('/^[a-f0-9]{64}$/D', $data['sha256'])) {
                 $hash = $data['sha256'];
                 $query->whereNull('removido_em')->update([
@@ -92,6 +96,24 @@ final class Media
                 ]);
             }
             DB::table('arquivo')->insert(['origem' => $origin, 'referencia' => $ref, 'observado_em' => $at, 'uri' => $archiveUri]);
+        });
+    }
+
+    public function setHidden(int $id, bool $hidden): bool
+    {
+        return DB::transaction(function () use ($id, $hidden): bool {
+            $query = DB::table('media')->where('id', $id);
+            $media = $query->lockForUpdate()->first();
+            if ($media === null || (! $hidden && $media->ficheiro_uri === null)) {
+                return false;
+            }
+            if ($hidden === ($media->removido_em !== null)) {
+                return true;
+            }
+            $query->update(['removido_em' => $hidden ? now() : null]);
+            $this->archiveState($media, $hidden ? 'media_ocultada' : 'media_reposta');
+
+            return true;
         });
     }
 

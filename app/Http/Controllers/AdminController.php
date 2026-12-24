@@ -33,9 +33,14 @@ class AdminController extends Controller
         $failures = DB::table('pedido')->where(fn ($query) => $query->whereNotNull('erro')->orWhere('http', '>=', 400))
             ->latest('iniciado_em')->limit(15)->get();
         $pending = DB::table('evento')->where('estado', 'por_confirmar')
-            ->where('saida_em', '<', $now->copy()->subHours(48))->count();
+            ->whereRaw('coalesce(saida_em, data_fim, ultima_observacao) < ?', [$now->copy()->subHours(48)])->count();
+        $incomplete = DB::table('evento')->where('tipo_id', 1)->whereNotNull('ultima_listagem')
+            ->where('tem_ficha_completa', false)->where('primeira_observacao', '<=', $now->copy()->subMinutes(30))->count();
+        $late = DB::table('evento')->where('tipo_id', 1)->whereNotNull('ultima_listagem')
+            ->whereRaw("primeira_ficha_completa > primeira_observacao + interval '30 minutes'")->count();
         $metrics = [
             'backlog' => $backlog->count(), 'closing' => $closingDelay, 'pending' => $pending,
+            'incomplete' => $incomplete, 'late' => $late,
             'errorRate' => $requests->total ? (100 * $requests->errors / $requests->total) : null,
             'stale' => $success && Date::parse($success->terminado_em)->lt($now->copy()->subMinutes(15)),
             'drop' => $previous?->total && $success->total < 0.7 * $previous->total,
@@ -104,13 +109,10 @@ class AdminController extends Controller
             return back()->with('status', 'Fotografia removida.');
         }
 
-        $photo = DB::table('media')->where('id', $id);
+        abort_unless($media->setHidden($id, $action === 'ocultar'), 409);
         if ($action === 'repor') {
-            abort_unless($photo->whereNotNull('ficheiro_uri')->update(['removido_em' => null]), 409);
-
             return back()->with('status', 'Fotografia reposta.');
         }
-        $photo->update(['removido_em' => now()]);
 
         return back()->with('status', 'Fotografia ocultada.');
     }
