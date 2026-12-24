@@ -32,6 +32,7 @@
     "ext-intl": "*",
     "ext-pdo_pgsql": "*",
     "ext-zlib": "*",
+    "composer/ca-bundle": "^1.6",
     "flow-php/parquet": "~0.47.0",
     "laravel/framework": "^13.0",
     "league/flysystem-aws-s3-v3": "^3.0"
