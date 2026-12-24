@@ -32,28 +32,33 @@ final class Sweep
     {
         [$id, $offset] = array_map('intval', explode(':', $key, 2));
         $run = DB::table('varrimento')->find($id);
-        if ($run === null || $run->terminado_em !== null) {
+        if ($run === null || $run->terminado_em !== null || ($run->ultimo_offset !== null && $offset <= $run->ultimo_offset)) {
             return;
         }
         $page = $this->source->listing($offset);
         $at = CarbonImmutable::now('UTC');
         DB::transaction(function () use ($id, $offset, $page, $at): void {
             $run = DB::table('varrimento')->where('id', $id)->lockForUpdate()->first();
-            if ($run === null || $run->terminado_em !== null) {
+            if ($run === null || $run->terminado_em !== null || ($run->ultimo_offset !== null && $offset <= $run->ultimo_offset)) {
                 return;
             }
-            $items = array_column($page['list'], null, 'referencia');
-            $seen = DB::table('evento')->whereIn('referencia', array_keys($items))
+            $references = array_unique(array_column($page['list'], 'referencia'));
+            $seen = DB::table('evento')->whereIn('referencia', $references)
                 ->where('ultima_listagem', '>=', $run->iniciado_em)->pluck('referencia')->all();
-            $items = array_values(array_diff_key($items, array_fill_keys($seen, true)));
-            if ($items !== []) {
-                $this->ingest->listing($items, $at);
-            }
-            $total = $page['pagination']['total'];
+            $this->ingest->listing($page['list'], $at);
+            $seenCount = $run->vistos + count(array_diff($references, $seen));
+            $reportedTotal = $page['pagination']['total'];
+            $total = max($run->total ?? 0, $reportedTotal);
             $next = $offset + (int) config('collector.page_size');
-            DB::table('varrimento')->where('id', $id)->update(['total' => $total, 'vistos' => $run->vistos + count($items)]);
-            if ($next < $total) {
+            DB::table('varrimento')->where('id', $id)->update(['total' => $total, 'vistos' => $seenCount, 'ultimo_offset' => $offset]);
+            if ($next < $reportedTotal) {
                 $this->tasks->enqueue('varrimento', "$id:$next");
+
+                return;
+            }
+            if ($seenCount * 100 < $total * 99) {
+                DB::table('varrimento')->where('id', $id)->update(['terminado_em' => $at, 'erro' => 'cobertura_insuficiente']);
+                $this->signals->raise('varrimento', (string) $id, "Cobertura insuficiente: $seenCount de $total referências.");
 
                 return;
             }
@@ -86,19 +91,29 @@ final class Sweep
                     if (DB::table('evento')->where('id', $event->id)->whereNull('saida_em')
                         ->where('ultima_listagem', '<', $run->iniciado_em)->update(['saida_em' => $at])) {
                         $departures[] = $event->referencia;
-                        $this->scheduleFinal($event->referencia, $at);
+                        $this->tasks->scheduleFinal($event->referencia, $at);
                     }
                 }
             });
         $this->ingest->archiveDepartures($departures, $at);
     }
 
-    public function scheduleFinal(string $reference, CarbonImmutable $anchor, int $start = 0): void
+    public function markInterruptedCoverage(CarbonImmutable $now): void
     {
-        foreach (config('collector.final_checks') as $index => $seconds) {
-            if ($index >= $start) {
-                $this->tasks->enqueue('final', "$reference:$index", $anchor->addSeconds($seconds));
-            }
+        $last = DB::table('varrimento')->whereNotNull('terminado_em')->whereNull('erro')->max('terminado_em');
+        $cutoff = $now->subMinutes(15);
+        if ($last !== null && CarbonImmutable::parse($last)->gte($cutoff)) {
+            return;
         }
+
+        DB::table('evento')->where('cobertura_lances', 'desde_publicacao')
+            ->whereNotIn('estado', ['encerrado', 'cancelado'])
+            ->where('primeira_observacao', '<', $cutoff)
+            ->where('ultima_observacao', '<', $cutoff)
+            ->select('id', 'referencia')->chunkById(250, function ($events) use ($now): void {
+                foreach ($events as $event) {
+                    $this->ingest->markGap($event->referencia, $now);
+                }
+            });
     }
 }

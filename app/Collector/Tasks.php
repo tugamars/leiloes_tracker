@@ -22,9 +22,19 @@ final class Tasks
              ON CONFLICT (tipo, chave) DO UPDATE SET
                executar_em = least(tarefa.executar_em, EXCLUDED.executar_em),
                tentativas = 0, ultimo_erro = NULL, atualizada_em = clock_timestamp()
-             WHERE tarefa.ultimo_erro IS NULL AND tarefa.executar_em > EXCLUDED.executar_em',
-            [$type, $key, self::PRIORITY[$type], $when ?? now()],
+             WHERE (tarefa.ultimo_erro IS NULL AND tarefa.executar_em > EXCLUDED.executar_em)
+                OR (tarefa.tipo IN (\'detalhe_novo\', \'media\', \'fecho\', \'ultima_hora\') AND tarefa.tentativas >= ?
+                    AND tarefa.executar_em <= clock_timestamp()
+                    AND (tarefa.bloqueada_ate IS NULL OR tarefa.bloqueada_ate <= clock_timestamp()))',
+            [$type, $key, self::PRIORITY[$type], $when ?? now(), config('collector.attempts')],
         );
+    }
+
+    public function scheduleFinal(string $reference, CarbonImmutable $anchor, int $start = 0): void
+    {
+        foreach (array_slice(config('collector.final_checks'), $start, preserve_keys: true) as $index => $seconds) {
+            $this->enqueue('final', "$reference:$index", $anchor->addSeconds($seconds));
+        }
     }
 
     public function retry(int $id): bool
@@ -55,10 +65,12 @@ final class Tasks
         });
     }
 
-    public function claim(): ?object
+    public function claim(string $lane = 'all'): ?object
     {
-        return DB::transaction(function (): ?object {
+        return DB::transaction(function () use ($lane): ?object {
             $task = DB::table('tarefa')->where('tentativas', '<', config('collector.attempts'))
+                ->when($lane === 'media', fn ($query) => $query->where('tipo', 'media'))
+                ->when($lane === 'events', fn ($query) => $query->where('tipo', '!=', 'media'))
                 ->where('executar_em', '<=', now())
                 ->where(fn ($query) => $query->whereNull('bloqueada_ate')->orWhere('bloqueada_ate', '<=', now()))
                 ->orderBy('prioridade')->orderBy('executar_em')->orderBy('id')->lock('for update skip locked')->first();
@@ -98,10 +110,13 @@ final class Tasks
         $attempts = $task->tentativas + (int) (! in_array($source?->reason, ['pausado', 'bloqueio'], true));
         $seconds = $source?->retryAfter ?: min(300, (2 ** $attempts) + random_int(0, 3));
         $failed = $attempts >= config('collector.attempts');
-        DB::table('tarefa')->where('id', $task->id)->where('bloqueada_ate', $task->bloqueada_ate)
+        if ($failed && $task->tipo === 'media') {
+            $seconds = max($seconds, 86400);
+        }
+        $updated = DB::table('tarefa')->where('id', $task->id)->where('bloqueada_ate', $task->bloqueada_ate)
             ->update(['executar_em' => now()->addSeconds($seconds), 'tentativas' => $attempts, 'bloqueada_ate' => null,
                 'ultimo_erro' => $source?->reason ?? 'falha_interna']);
 
-        return $failed;
+        return $failed && $updated === 1;
     }
 }

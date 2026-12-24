@@ -58,9 +58,8 @@ final class Ingest
         return DB::transaction(function () use ($origin, $ref, $at, $uri, $data, $schedule): ?object {
             DB::table('arquivo')->insert(['origem' => $origin, 'referencia' => $ref, 'observado_em' => $this->timestamp($at), 'uri' => $uri]);
             if ($origin === 'listagem') {
-                $byReference = array_column($data, null, 'referencia');
-                ksort($byReference);
-                foreach ($byReference as $item) {
+                usort($data, fn (array $a, array $b) => strcmp($a['referencia'], $b['referencia']));
+                foreach ($data as $item) {
                     $this->apply($item, $at, $origin, $uri, $schedule);
                 }
 
@@ -139,11 +138,31 @@ final class Ingest
             ->where('referencia', $ref)->lockForUpdate()->first();
         $stamp = $this->timestamp($at);
         if ($old && CarbonImmutable::parse($old->ultima_observacao)->gt($at)) {
+            $amount = $data['lanceAtual'] ?? 0;
+            $this->recordBid((int) $old->id, $data, [
+                'lance_atual' => $amount > 0 ? $this->money($amount) : null,
+                'modalidade' => $data['modalidadeId'],
+                'data_fim' => ($end = EventTime::parse($data['dataFim'] ?? null)) ? $this->timestamp($end) : null,
+            ], null, $stamp, $origin);
             if ($listed) {
                 DB::table('evento')->where('id', $old->id)->where(fn ($query) => $query->whereNull('ultima_listagem')->orWhere('ultima_listagem', '<', $stamp))->update(['ultima_listagem' => $stamp]);
+
+                return $old;
+            }
+            $payload = array_diff_key($data, array_flip(self::IGNORED));
+            $hash = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
+            $this->version((int) $old->id, $payload, $hash, $uri, $stamp, $data['dataServidor'] ?? null);
+            if ($full && ! $old->tem_ficha_completa) {
+                $fields = $this->fields($data, $old, false);
+                $fields = array_filter($fields, fn ($value, $key) => $value !== null && ($old->{$key} ?? null) === null, ARRAY_FILTER_USE_BOTH);
+                DB::table('evento')->where('id', $old->id)->update([
+                    ...$fields, 'tem_ficha_completa' => true, 'primeira_ficha_completa' => $stamp,
+                ]);
+                $this->recordProperty((int) $old->id, $data);
+                $this->recordMedia((int) $old->id, $data, $schedule);
             }
 
-            return $old;
+            return DB::table('evento')->find($old->id);
         }
         $fields = $this->fields($data, $old, $reduced);
         if ($listed && ! isset($fields['tipo_id']) && $old?->tipo_id === null) {
@@ -151,8 +170,14 @@ final class Ingest
         }
         $fields['ultima_observacao'] = $stamp;
         $fields['tem_ficha_completa'] = $full || ($old?->tem_ficha_completa ?? false);
+        if ($full && ! $old?->tem_ficha_completa) {
+            $fields['primeira_ficha_completa'] = $stamp;
+        }
         $fields['cobertura_lances'] = $old?->cobertura_lances ?? ($reduced ? 'so_final' : ($fields['lance_atual'] === null ? 'desde_publicacao' : 'parcial'));
         if (! $reduced && $fields['cobertura_lances'] === 'so_final') {
+            $fields['cobertura_lances'] = 'parcial';
+        }
+        if ($listed && $old?->ultima_listagem && CarbonImmutable::parse($old->ultima_listagem)->lt($at->subMinutes(15))) {
             $fields['cobertura_lances'] = 'parcial';
         }
         $fields['estado'] = $this->state($data, $fields, $old);
@@ -180,6 +205,12 @@ final class Ingest
             $id = DB::table('evento')->insertGetId([...$fields, 'referencia' => $ref, 'primeira_observacao' => $stamp]);
         }
         $this->recordBid($id, $data, $fields, $old, $stamp, $origin);
+        if ($listed && $old?->data_fim && isset($fields['data_fim']) &&
+            ! CarbonImmutable::parse($old->data_fim)->equalTo(CarbonImmutable::parse($fields['data_fim']))) {
+            $diff = ['dataFim' => ['anterior' => $old->data_fim, 'atual' => $fields['data_fim']]];
+            DB::table('versao')->insert(['evento_id' => $id, 'observado_em' => $stamp, 'hash' => $this->binary($hash),
+                'diff' => json_encode($diff, JSON_THROW_ON_ERROR), 'bruto_uri' => $uri, 'parser_versao' => '1', 'origem' => 'listagem']);
+        }
         if ($full && ($changed || ! $old?->tem_ficha_completa)) {
             $this->recordProperty($id, $data);
         }
@@ -192,6 +223,10 @@ final class Ingest
         }
         if ($schedule && $listed && ($changed || ! $fields['tem_ficha_completa'])) {
             $this->tasks->enqueue('detalhe_novo', $ref);
+        }
+        if ($schedule && $listed && in_array($fields['estado'], ['encerrado', 'cancelado'], true) &&
+            ! in_array($old?->estado, ['encerrado', 'cancelado'], true)) {
+            $this->tasks->scheduleFinal($ref, $at);
         }
 
         return DB::table('evento')->find($id);
@@ -233,7 +268,12 @@ final class Ingest
             $fields['processo_hmac'] = $this->binary($data['processo_hmac']);
         }
         $extra = $old ? json_decode($old->extra, true, flags: JSON_THROW_ON_ERROR) : [];
-        $extra = array_replace($extra, array_intersect_key($data, array_flip(['cerimoniaId', 'cerimoniaLocal', 'cerimoniaMorada', 'ultimos5m'])));
+        $extra = array_replace($extra, array_intersect_key($data, array_flip([
+            'cerimoniaId', 'cerimoniaLocal', 'cerimoniaMorada', 'ultimos5m', 'matricula', 'osae360', 'onus', 'anexos', 'visitas',
+        ])));
+        if (isset($data['campos_extra'])) {
+            $extra['campos_extra'] = array_replace($extra['campos_extra'] ?? [], $data['campos_extra']);
+        }
         $fields['extra'] = json_encode((object) $extra, JSON_THROW_ON_ERROR);
 
         return [...$fields, ...$this->relationships($data, $old)];
@@ -320,12 +360,14 @@ final class Ingest
         $amount = $fields['lance_atual'];
         $previousAmount = $this->money($old?->lance_atual);
         $bidId = $data['lanceAtualId'] ?? null;
-        $changedId = $bidId !== null && $old?->lance_id_origem !== null && $bidId !== (int) $old->lance_id_origem;
-        if ($amount === null || ($amount === $previousAmount && ! $changedId)) {
+        if ($amount === null || $amount === $previousAmount) {
             return;
         }
         if ($previousAmount !== null && $amount < $previousAmount) {
             $this->signals->raise('lance_inferior', $data['referencia'], 'O último lance observado diminuiu.');
+        }
+        if (DB::table('lance')->where('evento_id', $id)->where('valor', $amount)->exists()) {
+            return;
         }
         $end = $fields['data_fim'] ?? $old?->data_fim;
         $previousEnd = $old?->data_fim ?? $fields['data_fim_inicial'] ?? null;
@@ -339,7 +381,13 @@ final class Ingest
 
     private function version(int $id, array $payload, string $hash, string $uri, string $stamp, ?string $observed): void
     {
-        $previousUri = DB::table('versao')->where('evento_id', $id)->orderByDesc('id')->value('bruto_uri');
+        $previousVersion = DB::table('versao')->where('evento_id', $id)->where('origem', 'detalhe')->where('observado_em', '<=', $stamp)
+            ->select('bruto_uri')->selectRaw("encode(hash, 'hex') AS hex")
+            ->orderByDesc('observado_em')->orderByDesc('id')->first();
+        if ($previousVersion?->hex === $hash) {
+            return;
+        }
+        $previousUri = $previousVersion?->bruto_uri;
         $previous = $previousUri ? array_diff_key($this->archive->read($previousUri), array_flip(self::IGNORED)) : [];
         $diff = [];
         $changes = ($payload['informacaoMinima'] ?? false) ? $payload : $payload + $previous;

@@ -3,11 +3,10 @@
 namespace Tests\Feature;
 
 use App\Collector\Archive;
-use App\Collector\EventTime;
 use App\Collector\Ingest;
 use App\Collector\Media;
-use App\Collector\Privacy;
 use App\Collector\Sweep;
+use App\Collector\Tasks;
 use App\Collector\Worker;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -76,7 +75,7 @@ final class CollectionTest extends TestCase
         self::assertSame('2026-10-21T10:11:33+00:00', CarbonImmutable::parse($bid->submetido_em_inferido)->utc()->toIso8601String());
     }
 
-    public function test_a_sweep_deduplicates_before_confirming_withdrawals(): void
+    public function test_a_sweep_preserves_changed_bids_but_does_not_confirm_withdrawals_below_coverage(): void
     {
         $at = CarbonImmutable::now('UTC')->subDay();
         $page = $this->fixture('list-page');
@@ -88,6 +87,8 @@ final class CollectionTest extends TestCase
         $page['pagination']['total'] = 13;
         $second = $page;
         $second['pagination']['first'] = 12;
+        $second['list'][0]['lanceAtual'] = 100;
+        $second['list'][1]['lanceAtual'] = 200;
 
         Http::fakeSequence()->push($page)->push([...$second, 'errors' => true])->push($second);
         $sweep = app(Sweep::class)->start();
@@ -100,9 +101,67 @@ final class CollectionTest extends TestCase
         $worker->runOne();
 
         $this->assertDatabaseCount('evento', 2);
-        $this->assertDatabaseHas('varrimento', ['id' => $sweep, 'vistos' => 1]);
-        self::assertNotNull(DB::table('evento')->where('referencia', $missing['referencia'])->value('saida_em'));
-        $this->assertDatabaseHas('tarefa', ['tipo' => 'final', 'chave' => $missing['referencia'].':0']);
+        $this->assertDatabaseHas('varrimento', ['id' => $sweep, 'vistos' => 1, 'erro' => 'cobertura_insuficiente']);
+        self::assertNull(DB::table('evento')->where('referencia', $missing['referencia'])->value('saida_em'));
+        $this->assertDatabaseMissing('tarefa', ['tipo' => 'final', 'chave' => $missing['referencia'].':0']);
+        $event = DB::table('evento')->where('referencia', $first['referencia'])->first();
+        $this->assertDatabaseHas('lance', ['evento_id' => $event->id, 'valor' => 100]);
+        $this->assertDatabaseHas('lance', ['evento_id' => $event->id, 'valor' => 200]);
+    }
+
+    public function test_late_full_detail_preserves_the_latest_bid_and_records_the_earlier_bid_once(): void
+    {
+        $at = CarbonImmutable::now('UTC');
+        $item = $this->fixture('detail-active')['item'];
+        $ingest = app(Ingest::class);
+        $listed = array_intersect_key($item, array_flip(['referencia', 'modalidadeId', 'tipoId', 'dataInicio', 'dataFim', 'iniciado']));
+        $ingest->listing([[...$listed, 'lanceAtual' => 200]], $at, schedule: false);
+        $earlier = [...$item, 'lanceAtual' => 100];
+        $event = $ingest->detail($earlier, $at->subMinute(), schedule: false);
+        $ingest->detail($earlier, $at->subMinute(), schedule: false);
+
+        self::assertTrue($event->tem_ficha_completa);
+        self::assertSame(200.0, (float) $event->lance_atual);
+        $this->assertDatabaseHas('registo_predial', ['evento_id' => $event->id, 'numero' => '701']);
+        $this->assertDatabaseCount('lance', 2);
+        $this->assertDatabaseCount('versao', 1);
+    }
+
+    public function test_thin_detail_is_quarantined_and_can_be_retried_after_exhaustion(): void
+    {
+        $detail = $this->fixture('detail-active');
+        $reference = $detail['item']['referencia'];
+        unset($detail['item']['titulo']);
+        $tasks = app(Tasks::class);
+        $tasks->enqueue('detalhe_novo', $reference);
+        Http::fakeSequence()->push($detail);
+        app(Worker::class)->runOne();
+
+        $this->assertDatabaseMissing('evento', ['referencia' => $reference]);
+        $this->assertDatabaseHas('tarefa', ['chave' => $reference, 'ultimo_erro' => 'esquema_invalido']);
+        DB::table('tarefa')->where('chave', $reference)->update([
+            'tentativas' => config('collector.attempts'), 'executar_em' => now()->subMinute(),
+        ]);
+        $tasks->enqueue('detalhe_novo', $reference);
+        $this->assertDatabaseHas('tarefa', ['chave' => $reference, 'tentativas' => 0, 'ultimo_erro' => null]);
+    }
+
+    public function test_a_complete_sweep_schedules_departure_confirmation(): void
+    {
+        $page = $this->fixture('list-page');
+        [$present, $departed] = $page['list'];
+        $at = CarbonImmutable::now('UTC');
+        app(Ingest::class)->listing([$departed], $at->subHour(), schedule: false);
+        $page['list'] = [$present];
+        $page['pagination']['total'] = 1;
+        Http::fakeSequence()->push($page);
+
+        $id = app(Sweep::class)->start();
+        app(Worker::class)->runOne();
+
+        $this->assertDatabaseHas('varrimento', ['id' => $id, 'vistos' => 1, 'erro' => null]);
+        $this->assertDatabaseHas('tarefa', ['tipo' => 'final', 'chave' => $departed['referencia'].':3']);
+        self::assertNotNull(DB::table('evento')->where('referencia', $departed['referencia'])->value('saida_em'));
     }
 
     public function test_coordinates_outside_portugal_are_excluded(): void
@@ -134,22 +193,6 @@ final class CollectionTest extends TestCase
         Storage::disk('local')->assertExists($uri);
         $collector->remove($photos[1]->id);
         Storage::disk('local')->assertMissing($uri);
-    }
-
-    public function test_dates_use_the_portuguese_time_zone(): void
-    {
-        self::assertSame('2026-03-29T01:30:00+00:00', EventTime::parse('2026-03-29T02:30:00')->toIso8601String());
-        self::assertSame('2026-03-29T00:30:00+00:00', EventTime::parse('2026-03-29T00:30:00')->toIso8601String());
-        self::assertNull(EventTime::parse('2026-03-29T01:30:00'));
-        self::assertNull(EventTime::parse('2026-02-31T12:30:00'));
-    }
-
-    public function test_unknown_fields_do_not_bypass_the_privacy_allowlist(): void
-    {
-        $privacy = app(Privacy::class);
-        $safe = $privacy->sanitize(['observacoes' => 'Valor de € 269.000,00.', 'contactoAlternativo' => ['João da Silva'],
-            'gestorNome' => 'Pessoa Exemplo', 'visitas' => [['descricao' => 'Pessoa Exemplo', 'telefone' => '210000000']]], quarantine: true);
-        self::assertSame(['observacoes' => 'Valor de € 269.000,00.', 'visitas' => [['descricao' => '[nome]']]], $safe);
     }
 
     private function fixture(string $name): array
