@@ -406,11 +406,16 @@ final class Ingest
     private function recordProperty(int $id, array $data): void
     {
         $codes = [];
+        $articleCodes = [];
         $count = 0;
         if (array_key_exists('descPredial', $data)) {
-            [$codes, $count] = $this->properties->registry($id, $data['descPredial']);
+            [$codes, $count, $articleCodes] = $this->properties->registry($id, $data['descPredial']);
+        } else {
+            $codes = DB::table('registo_predial')->where('evento_id', $id)->whereNotNull('dicofre')->pluck('dicofre')->all();
+            $articleCodes = DB::table('artigo_matricial')->join('registo_predial', 'registo_predial.id', '=', 'artigo_matricial.registo_predial_id')
+                ->where('registo_predial.evento_id', $id)->whereNotNull('artigo_matricial.dicofre')->pluck('artigo_matricial.dicofre')->all();
         }
-        $this->properties->territory(DB::table('evento')->find($id), $codes);
+        $this->properties->territory(DB::table('evento')->find($id), $codes, $articleCodes);
         $this->attributes->extract($id, $data, count($data['descPredial'] ?? []), $count);
         foreach (['onus' => 'onus', 'anexos' => 'anexo', 'visitas' => 'visita'] as $name => $table) {
             if (! array_key_exists($name, $data)) {

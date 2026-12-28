@@ -33,6 +33,7 @@ final class PropertyData
     {
         DB::table('registo_predial')->where('evento_id', $id)->delete();
         $codes = [];
+        $articleCodes = [];
         $count = 0;
         foreach ($records as $record) {
             $code = $this->dicofre($record);
@@ -44,18 +45,18 @@ final class PropertyData
                 if (! isset($article['numero'])) {
                     continue;
                 }
-                $articleCode = $this->dicofre($article) ?? $code;
-                $codes[] = $articleCode;
+                $articleCode = $this->dicofre($article);
+                $articleCodes[] = $articleCode;
                 $count++;
                 DB::table('artigo_matricial')->insert(['registo_predial_id' => $registry, 'numero' => $article['numero'],
                     'tipo' => $article['tipo'] ?? null, 'fracao' => $article['fracao'] ?? null, 'dicofre' => $articleCode]);
             }
         }
 
-        return [array_values(array_unique(array_filter($codes))), $count];
+        return [array_values(array_unique(array_filter($codes))), $count, array_values(array_unique(array_filter($articleCodes)))];
     }
 
-    public function territory(object $event, array $codes): void
+    public function territory(object $event, array $codes, array $articleCodes = []): void
     {
         $byNames = null;
         if ($event->distrito && $event->concelho && $event->freguesia) {
@@ -63,11 +64,12 @@ final class PropertyData
                 [$event->distrito, $event->concelho, $event->freguesia])->value('dicofre');
         }
         $byPoint = $event->geom ? DB::table('territorio')->whereRaw('ST_Covers(geom, (?::geography)::geometry)', [$event->geom])->value('dicofre') : null;
-        $distinct = array_unique(array_filter([...$codes, $byNames, $byPoint]));
+        $preferredCodes = $articleCodes ?: $codes;
+        $distinct = array_unique(array_filter([...$preferredCodes, $byNames, $byPoint]));
         if (count($distinct) > 1) {
-            $this->signals->raise('territorio', $event->referencia, 'Divergência entre registo, nomes ou ponto.', $event->referencia, $event->id_origem);
+            $this->signals->raise('territorio', $event->referencia, 'Divergência entre códigos de freguesia, nomes ou ponto.', $event->referencia, $event->id_origem);
         }
-        $code = $codes[0] ?? $byNames ?? $byPoint;
+        $code = $preferredCodes[0] ?? $byNames ?? $byPoint;
         if ($code !== null) {
             if (DB::table('territorio')->exists() && ! DB::table('territorio')->where('dicofre', $code)->exists()) {
                 $this->signals->raise('territorio', $event->referencia, 'Código de freguesia ausente da CAOP importada.', $event->referencia, $event->id_origem);

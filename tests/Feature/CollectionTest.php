@@ -28,6 +28,37 @@ final class CollectionTest extends TestCase
         Http::preventStrayRequests();
     }
 
+    public function test_matricial_territory_takes_precedence_over_historical_registry_code(): void
+    {
+        $item = $this->fixture('detail-active')['item'];
+        $item['descPredial'][0]['freguesiaDesc'] = '08 - Venteira';
+        $item['descPredial'][0]['distritoDesc'] = '11 - Lisboa';
+        $item['descPredial'][0]['concelhoDesc'] = '15 - Amadora';
+        $item['descPredial'][0]['artigos'][0]['distritoDesc'] = '11 - Lisboa';
+        $item['descPredial'][0]['artigos'][0]['concelhoDesc'] = '15 - Amadora';
+        $item['descPredial'][0]['artigos'][0]['freguesiaDesc'] = '17 - Venteira';
+
+        $event = app(Ingest::class)->detail($item, CarbonImmutable::now(), schedule: false);
+
+        self::assertSame('111517', $event->dicofre);
+        $this->assertDatabaseHas('registo_predial', ['evento_id' => $event->id, 'dicofre' => '111508']);
+        $this->assertDatabaseHas('artigo_matricial', ['dicofre' => '111517']);
+        $this->assertDatabaseMissing('alerta', ['tipo' => 'territorio', 'chave' => $item['referencia']]);
+    }
+
+    public function test_different_matricial_codes_still_raise_a_territory_alert(): void
+    {
+        $item = $this->fixture('detail-active')['item'];
+        $article = $item['descPredial'][0]['artigos'][0];
+        $article['numero'] = '2079';
+        $article['freguesiaDesc'] = '05 - Outra';
+        $item['descPredial'][0]['artigos'][] = $article;
+
+        app(Ingest::class)->detail($item, CarbonImmutable::now(), schedule: false);
+
+        $this->assertDatabaseHas('alerta', ['tipo' => 'territorio', 'chave' => $item['referencia'], 'detalhe' => 'Divergência entre códigos de freguesia, nomes ou ponto.']);
+    }
+
     public function test_unknown_field_alert_keeps_recent_distinct_source_examples(): void
     {
         $item = $this->fixture('detail-active')['item'];
