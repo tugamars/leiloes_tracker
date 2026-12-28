@@ -38,6 +38,14 @@
 
 <section class="panel pad">
     <div class="section-head embedded"><h2>{{ Statistics::METRICS[$metric] }}</h2><span class="status">{{ $filters['modalidade'] }}</span></div>
+    @if($metric === 'desconto_mercado')
+        <p>Mediana das vendas nos 12 meses anteriores ao fim do trimestre de referência. Usa-se o trimestre do leilão ou o mais recente disponível até quatro trimestres antes. Dá-se prioridade à freguesia e depois à tipologia.</p>
+        @if($results)
+            <p>Trimestres do INE usados nos grupos publicados: {{ min(array_column($results, 'ine_de')) }} a {{ max(array_column($results, 'ine_ate')) }}.</p>
+        @else
+            <p>São necessárias habitações com leilão encerrado, lance, área, código territorial e mediana do INE compatível.</p>
+        @endif
+    @endif
     @if($ranked->isEmpty())
         <div class="empty"><h3>Sem grupos com dados suficientes</h3><p>São necessários pelo menos cinco casos por grupo. Experimente outro período ou agrupamento.</p></div>
     @else
