@@ -90,6 +90,10 @@ class Statistics
             $query->selectRaw('count(*) filter (where area_total_usada) as n_area_total');
         }
 
+        if ($metric === 'desconto_mercado') {
+            $query->selectRaw('min(periodo_ine) as ine_de, max(periodo_ine) as ine_ate');
+        }
+
         return $query->get()->map(fn (object $row) => [
             'grupo' => $row->grupo,
             'n' => (int) $row->n,
@@ -97,6 +101,7 @@ class Statistics
             'q1' => $row->q1 === null ? null : (float) $row->q1,
             'q3' => $row->q3 === null ? null : (float) $row->q3,
             ...(isset($row->n_area_total) ? ['n_area_total' => (int) $row->n_area_total] : []),
+            ...(isset($row->ine_de) ? ['ine_de' => $row->ine_de, 'ine_ate' => $row->ine_ate] : []),
         ])->all();
     }
 
@@ -171,19 +176,24 @@ class Statistics
 
     private function marketBenchmark(Builder $query): void
     {
+        $type = 'lower(trim(tipologia_mercado.texto))';
+        $bucket = "case when $type in ('t0','t1') then 'T0 ou T1'
+            when $type ~ '^t([4-9]|[1-9][0-9]+)$' then 'T4 ou mais' end";
+        $oldest = "to_char((data_fim at time zone 'Europe/Lisbon') - interval '1 year', 'YYYY-\"T\"Q')";
         $query->join('codigo as subtipo_mercado', fn ($join) => $join
             ->on('subtipo_mercado.id', '=', 'evento.subtipo_id')->where('subtipo_mercado.dominio', 'subtipo'))
             ->leftJoin('codigo as tipologia_mercado', fn ($join) => $join
                 ->on('tipologia_mercado.id', '=', 'evento.tipologia_id')->where('tipologia_mercado.dominio', 'tipologia'))
             ->whereIn(DB::raw('lower(subtipo_mercado.texto)'), ['moradia', 'apartamento', 'habitação'])
             ->where('tem_ficha_completa', true)
-            ->joinLateral(DB::table('referencia_mercado')->select('valor_m2')
-                ->whereRaw("evento.dicofre::text like referencia_mercado.dicofre || '%'")
-                ->whereRaw('periodo = '.self::QUARTER)
+            ->selectRaw('mercado.periodo as periodo_ine')
+            ->joinLateral(DB::table('referencia_mercado')->select('valor_m2', 'periodo')
+                ->whereRaw('dicofre in (evento.dicofre, left(evento.dicofre, 4), left(evento.dicofre, 2))')
+                ->whereRaw("periodo between $oldest and ".self::QUARTER)
                 ->where('fonte', 'ilike', 'INE%')
                 ->where('valor_m2', '>', 0)
-                ->whereRaw("(lower(referencia_mercado.tipologia) = lower(tipologia_mercado.texto) or referencia_mercado.tipologia = 'total')")
-                ->orderByRaw("length(referencia_mercado.dicofre) desc, (referencia_mercado.tipologia <> 'total') desc, fonte asc")
+                ->whereRaw("(lower(tipologia) = $type or tipologia in ('total', $bucket))")
+                ->orderByRaw("periodo desc, length(dicofre) desc, (tipologia <> 'total') desc, (lower(tipologia) = $type) desc, fonte asc")
                 ->limit(1), 'mercado');
     }
 }

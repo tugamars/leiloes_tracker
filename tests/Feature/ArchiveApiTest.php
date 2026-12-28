@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Read\EventSearch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class ArchiveApiTest extends TestCase
@@ -163,6 +164,37 @@ class ArchiveApiTest extends TestCase
         $benchmark = $this->getJson('/v1/estatisticas?metrica=desconto_mercado&agrupar=distrito&modalidade=LO', ['X-API-Key' => 'archive-test-key'])
             ->assertOk()->assertJsonCount(1)->assertJsonPath('0.n', 5)->assertJsonPath('0.n_area_total', 2);
         $this->assertEqualsWithDelta(0.4, $benchmark->json('0.valor'), 0.000001);
+    }
+
+    public function test_ine_sync_matches_grouped_typology_and_ignores_future_prices(): void
+    {
+        Http::fake(function ($request) {
+            $id = $request['varcd'];
+            $row = $id === '0012234'
+                ? ['geocod' => '11B1214', 'dim_3_t' => 'Total', 'valor' => '1000']
+                : ['geocod' => '11B121404', 'dim_3' => '1', 'valor' => '2000'];
+
+            return Http::response([['IndicadorCod' => $id, 'UltimoPref' => '4.º Trimestre de 2026',
+                'Dados' => [
+                    '2.º Trimestre de 2026' => [$row, ['geocod' => '11B121405', 'ind_string' => '-']],
+                    '4.º Trimestre de 2026' => [['valor' => '4000'] + $row],
+                ]]]);
+        });
+        $this->artisan('archive:ine-sync')->assertSuccessful();
+        $this->artisan('archive:ine-sync')->assertSuccessful();
+        $this->assertDatabaseCount('referencia_mercado', 4);
+        DB::table('codigo')->insert([
+            ['dominio' => 'subtipo', 'id' => 2, 'texto' => 'Apartamento'],
+            ['dominio' => 'tipologia', 'id' => 1, 'texto' => 'T1'],
+        ]);
+        for ($i = 1; $i <= 5; $i++) {
+            $this->event("LO$i", ['estado' => 'encerrado', 'subtipo_id' => 2, 'tipologia_id' => 1, 'lance_atual' => 100000]);
+        }
+        $url = '/v1/estatisticas?metrica=desconto_mercado&agrupar=distrito&modalidade=LO';
+        $this->getJson($url, ['X-API-Key' => 'archive-test-key'])->assertOk()
+            ->assertJsonPath('0.ine_de', '2026-T2')->assertJsonPath('0.valor', 0.5);
+        DB::table('evento')->update(['dicofre' => '121405']);
+        $this->getJson($url, ['X-API-Key' => 'archive-test-key'])->assertOk()->assertJsonPath('0.valor', 0);
     }
 
     private function event(string $reference, array $fields = []): int
