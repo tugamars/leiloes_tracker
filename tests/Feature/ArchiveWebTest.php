@@ -12,6 +12,20 @@ class ArchiveWebTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_alert_type_filter_applies_before_the_display_limit(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => 'admin']);
+        app(Signals::class)->raise('tipo_antigo', 'alerta-antigo', 'Detalhe antigo');
+        DB::table('alerta')->where('chave', 'alerta-antigo')->update(['ultima_ocorrencia' => now()->subDay()]);
+        for ($i = 0; $i < 31; $i++) {
+            app(Signals::class)->raise('tipo_recente', "alerta-$i", 'Detalhe recente');
+        }
+
+        $this->actingAs($admin)->get(route('admin.index', ['tipo_alerta' => 'tipo_antigo']))
+            ->assertOk()->assertSee('alerta-antigo')->assertDontSee('Detalhe recente');
+    }
+
     public function test_admin_can_resolve_selected_open_alerts(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

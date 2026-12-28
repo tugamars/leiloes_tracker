@@ -22,10 +22,20 @@
     </div>
 </div>
 
-<section class="panel pad">
+<section class="panel pad" id="alertas">
     <h2>Alertas em aberto</h2>
+    @if($alertTypes->isNotEmpty())
+        <form method="get" action="{{ route('admin.index') }}#alertas" class="alert-filter">
+            <label for="alert-type">Tipo</label>
+            <select id="alert-type" name="tipo_alerta">
+                <option value="">Todos os tipos</option>
+                @foreach($alertTypes as $type)<option value="{{ $type }}" @selected($alertType === $type)>{{ $type }}</option>@endforeach
+            </select>
+            <button class="button secondary small" type="submit">Filtrar</button>
+        </form>
+    @endif
     @if($alerts->isEmpty())<p class="empty-inline">Sem alertas pendentes.</p>@else
-        <form id="resolve-selected-alerts" method="post" action="{{ route('admin.resolve-selected') }}">@csrf
+        <form id="resolve-selected-alerts" class="alert-selection" method="post" action="{{ route('admin.resolve-selected') }}">@csrf
             <label><input type="checkbox" id="select-all-alerts"> Selecionar todos os alertas visíveis</label>
             <button class="button secondary small" type="submit">Resolver selecionados</button>
         </form>

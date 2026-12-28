@@ -48,6 +48,10 @@ button, summary { cursor: pointer; }
 .main > .panel, .main > .detail-grid { margin-bottom: 1.15rem; }
 .filter-panel label, .stack label, .inline-form label, .form-grid label { display: grid; gap: .38rem; font-size: .88rem; font-weight: 650; min-width: 0; }
 input, select { min-width: 0; width: 100%; color: var(--ink); background: #fff; padding: .62rem .72rem; border: 1px solid #aebfb4; border-radius: 7px; min-height: 43px; font-size: .95rem; }
+input[type="checkbox"] { width: 1rem; height: 1rem; min-height: 0; padding: 0; vertical-align: middle; }
+.alert-filter, .alert-selection { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-bottom: .75rem; }
+.alert-filter select { width: auto; min-width: 12rem; }
+.alert-selection label { display: inline-flex; align-items: center; gap: .45rem; }
 input::placeholder { color: #677b72; }
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: 43px; padding: .55rem .95rem; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 7px; text-decoration: none; font-size: .9rem; font-weight: 650; text-align: center; }
 .button:hover { background: #194733; }

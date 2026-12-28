@@ -13,7 +13,7 @@ use Illuminate\View\View;
 
 class AdminController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
         $now = now();
         $sweeps = DB::table('varrimento')->latest('id')->limit(8)->get();
@@ -27,7 +27,12 @@ class AdminController extends Controller
         $tasks = (clone $backlog)->orWhereNotNull('ultimo_erro')->orderBy('prioridade')->orderBy('executar_em')->limit(30)->get();
         $closingDelay = (clone $backlog)->whereIn('tipo', ['fecho', 'ultima_hora', 'final'])
             ->selectRaw('percentile_cont(0.95) within group (order by extract(epoch from (now() - executar_em))) as delay')->value('delay');
-        $alerts = DB::table('alerta')->whereNull('resolvido_em')->latest('ultima_ocorrencia')->limit(30)->get();
+        $alertTypes = DB::table('alerta')->whereNull('resolvido_em')->distinct()->orderBy('tipo')->pluck('tipo');
+        $alertType = $request->query('tipo_alerta');
+        $alertType = is_string($alertType) && $alertTypes->contains($alertType) ? $alertType : '';
+        $alerts = DB::table('alerta')->whereNull('resolvido_em')
+            ->when($alertType !== '', fn ($query) => $query->where('tipo', $alertType))
+            ->latest('ultima_ocorrencia')->limit(30)->get();
         $examples = DB::table('alerta_exemplo')->whereIn('alerta_id', $alerts->pluck('id'))
             ->orderByDesc('observado_em')->get()->groupBy('alerta_id');
         $links = DB::table('ligacao_candidata as c')->join('evento as e', 'e.id', '=', 'c.evento_id')
@@ -48,7 +53,7 @@ class AdminController extends Controller
             'drop' => $previous?->total && $success->total < 0.7 * $previous->total,
         ];
 
-        return view('admin.index', compact('sweeps', 'success', 'tasks', 'alerts', 'examples', 'links', 'failures', 'metrics'));
+        return view('admin.index', compact('sweeps', 'success', 'tasks', 'alerts', 'alertTypes', 'alertType', 'examples', 'links', 'failures', 'metrics'));
     }
 
     public function sweep(Sweep $sweep): RedirectResponse
