@@ -174,7 +174,20 @@ class Statistics
         $query->selectRaw("$expression as medida");
     }
 
-    private function marketBenchmark(Builder $query): void
+    public function eventBenchmark(object $event): ?object
+    {
+        if (! $event->tem_ficha_completa || ! $event->dicofre) {
+            return null;
+        }
+
+        $query = $this->search->query()->where('evento.id', $event->id);
+        $active = in_array($event->estado, ['anunciado', 'em_curso', 'em_prorrogacao'], true);
+        $this->marketBenchmark($query, $active);
+
+        return $query->selectRaw('mercado.valor_m2, mercado.zona, mercado.classe, mercado.fonte')->first();
+    }
+
+    private function marketBenchmark(Builder $query, bool $active = false): void
     {
         $type = 'lower(trim(tipologia_mercado.texto))';
         $bucket = "case when $type in ('t0','t1') then 'T0 ou T1'
@@ -187,9 +200,11 @@ class Statistics
             ->whereIn(DB::raw('lower(subtipo_mercado.texto)'), ['moradia', 'apartamento', 'habitação'])
             ->where('tem_ficha_completa', true)
             ->selectRaw('mercado.periodo as periodo_ine')
-            ->joinLateral(DB::table('referencia_mercado')->select('valor_m2', 'periodo')
+            ->joinLateral(DB::table('referencia_mercado')->select('valor_m2', 'periodo', 'dicofre as zona', 'tipologia as classe', 'fonte')
                 ->whereRaw('dicofre in (evento.dicofre, left(evento.dicofre, 4), left(evento.dicofre, 2))')
-                ->whereRaw("periodo between $oldest and ".self::QUARTER)
+                ->when($active,
+                    fn ($q) => $q->where('periodo', '<=', now('Europe/Lisbon')->isoFormat('YYYY-[T]Q')),
+                    fn ($q) => $q->whereRaw("periodo between $oldest and ".self::QUARTER))
                 ->where('fonte', 'ilike', 'INE%')
                 ->where('valor_m2', '>', 0)
                 ->whereRaw("(lower(tipologia) = $type or tipologia in ('total', $bucket))")
