@@ -12,6 +12,24 @@ class ArchiveWebTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_admin_can_resolve_selected_open_alerts(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $reader = User::factory()->create();
+        foreach (['one', 'two', 'three'] as $key) {
+            app(Signals::class)->raise('teste', $key, 'Teste');
+        }
+        $ids = DB::table('alerta')->where('tipo', 'teste')->pluck('id', 'chave');
+
+        $this->actingAs($reader)->post(route('admin.resolve-selected'), ['alertas' => [$ids['one']]])->assertForbidden();
+        $this->actingAs($admin)->post(route('admin.resolve-selected'), ['alertas' => []])->assertSessionHasErrors('alertas');
+        $this->post(route('admin.resolve-selected'), ['alertas' => [$ids['one'], $ids['two']]])->assertRedirect();
+
+        $this->assertNotNull(DB::table('alerta')->where('id', $ids['one'])->value('resolvido_em'));
+        $this->assertNotNull(DB::table('alerta')->where('id', $ids['two'])->value('resolvido_em'));
+        $this->assertNull(DB::table('alerta')->where('id', $ids['three'])->value('resolvido_em'));
+    }
+
     public function test_private_web_pages_and_admin_permissions(): void
     {
         $this->withoutVite();

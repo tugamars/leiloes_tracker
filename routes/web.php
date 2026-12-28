@@ -22,6 +22,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [AdminController::class, 'index'])->name('index');
         Route::post('/varrer', [AdminController::class, 'sweep'])->name('sweep');
         Route::post('/tarefas/{id}/repetir', [AdminController::class, 'retry'])->whereNumber('id')->name('retry');
+        Route::post('/alertas/resolver-selecionados', [AdminController::class, 'resolveSelected'])->name('resolve-selected');
         Route::post('/alertas/{id}/resolver', [AdminController::class, 'resolve'])->whereNumber('id')->name('resolve');
         Route::post('/ligacoes/{id}', [AdminController::class, 'review'])->whereNumber('id')->name('review');
         Route::post('/eventos/{id}/ligacao', [AdminController::class, 'link'])->whereNumber('id')->name('link');

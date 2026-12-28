@@ -70,6 +70,14 @@ class AdminController extends Controller
         return back()->with('status', 'Alerta marcado como resolvido.');
     }
 
+    public function resolveSelected(Request $request): RedirectResponse
+    {
+        $ids = $request->validate(['alertas' => 'required|array|max:30', 'alertas.*' => 'required|integer|min:1|distinct'])['alertas'];
+        $count = DB::table('alerta')->whereIn('id', $ids)->whereNull('resolvido_em')->update(['resolvido_em' => now()]);
+
+        return back()->with('status', "$count alerta(s) marcado(s) como resolvido(s).");
+    }
+
     public function review(Request $request, int $id): RedirectResponse
     {
         $decision = $request->validate(['decisao' => 'required|in:aceitar,rejeitar'])['decisao'];

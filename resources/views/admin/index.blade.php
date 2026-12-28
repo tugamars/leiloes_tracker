@@ -25,10 +25,14 @@
 <section class="panel pad">
     <h2>Alertas em aberto</h2>
     @if($alerts->isEmpty())<p class="empty-inline">Sem alertas pendentes.</p>@else
+        <form id="resolve-selected-alerts" method="post" action="{{ route('admin.resolve-selected') }}">@csrf
+            <label><input type="checkbox" id="select-all-alerts"> Selecionar todos os alertas visíveis</label>
+            <button class="button secondary small" type="submit">Resolver selecionados</button>
+        </form>
         <div class="table-wrap">
-            <table><thead><tr><th>Tipo</th><th>Chave</th><th>Detalhe</th><th>Ocorrências</th><th>Exemplos na fonte</th><th>Última ocorrência</th><th>Ação</th></tr></thead><tbody>
+            <table><thead><tr><th>Selecionar</th><th>Tipo</th><th>Chave</th><th>Detalhe</th><th>Ocorrências</th><th>Exemplos na fonte</th><th>Última ocorrência</th><th>Ação</th></tr></thead><tbody>
                 @foreach($alerts as $alert)
-                    <tr><td>{{ $alert->tipo }}</td><td>{{ $alert->chave }}</td><td>{{ $alert->detalhe }}</td><td>{{ $alert->ocorrencias }}</td>
+                    <tr><td><input type="checkbox" name="alertas[]" value="{{ $alert->id }}" form="resolve-selected-alerts" aria-label="Selecionar alerta {{ $alert->chave }}"></td><td>{{ $alert->tipo }}</td><td>{{ $alert->chave }}</td><td>{{ $alert->detalhe }}</td><td>{{ $alert->ocorrencias }}</td>
                         <td>@forelse($examples->get($alert->id, collect()) as $example)
                             <a href="{{ \App\Read\EventArchive::sourceUrl($example->referencia) }}" rel="noreferrer">{{ $example->referencia }}</a>@if($example->id_origem !== null) (ID {{ $example->id_origem }})@endif<br>
                         @empty — @endforelse</td><td>{{ Display::date($alert->ultima_ocorrencia) }}</td>
@@ -36,6 +40,18 @@
                 @endforeach
             </tbody></table>
         </div>
+        <script>
+            (() => {
+                const all = document.getElementById('select-all-alerts');
+                const items = [...document.querySelectorAll('input[name="alertas[]"][form="resolve-selected-alerts"]')];
+                all.addEventListener('change', () => items.forEach(item => item.checked = all.checked));
+                items.forEach(item => item.addEventListener('change', () => {
+                    const selected = items.filter(input => input.checked).length;
+                    all.checked = selected === items.length;
+                    all.indeterminate = selected > 0 && selected < items.length;
+                }));
+            })();
+        </script>
     @endif
 </section>
 
