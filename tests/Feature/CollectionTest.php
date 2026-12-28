@@ -45,11 +45,14 @@ final class CollectionTest extends TestCase
     {
         $at = CarbonImmutable::parse('2026-12-22T20:21:42Z');
         $item = $this->fixture('detail-active')['item'];
+        $item['cerimoniaData'] = '2027-02-10T14:30:00';
         $item['descricao'] = 'Pessôa Exêmplo ou Gestor Exemplo. Contacto: exemplo@example.com, 210 000 000. NIF 123456789.';
         $ingest = app(Ingest::class);
         $active = $ingest->detail($item, $at, schedule: false);
 
         self::assertTrue($active->tem_ficha_completa);
+        self::assertSame('2027-02-10T14:30:00', json_decode($active->extra, true)['cerimoniaData']);
+        $this->assertDatabaseMissing('alerta', ['tipo' => 'campo_desconhecido', 'chave' => 'cerimoniaData']);
         self::assertSame('121404', $active->dicofre);
         self::assertNotNull($active->imovel_id);
         self::assertSame('[nome] ou [nome]. Contacto: [email], [telefone]. NIF [nif].', $active->descricao);

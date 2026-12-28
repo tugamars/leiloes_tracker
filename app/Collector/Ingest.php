@@ -269,7 +269,7 @@ final class Ingest
         }
         $extra = $old ? json_decode($old->extra, true, flags: JSON_THROW_ON_ERROR) : [];
         $extra = array_replace($extra, array_intersect_key($data, array_flip([
-            'cerimoniaId', 'cerimoniaLocal', 'cerimoniaMorada', 'ultimos5m', 'matricula', 'osae360', 'onus', 'anexos', 'visitas',
+            'cerimoniaId', 'cerimoniaData', 'cerimoniaLocal', 'cerimoniaMorada', 'ultimos5m', 'matricula', 'osae360', 'onus', 'anexos', 'visitas',
         ])));
         if (isset($data['campos_extra'])) {
             $extra['campos_extra'] = array_replace($extra['campos_extra'] ?? [], $data['campos_extra']);

@@ -33,4 +33,14 @@ final class CollectorNormalizationTest extends TestCase
             'campos_extra' => ['novoIndicador' => true],
         ], $safe);
     }
+
+    public function test_ceremony_date_is_a_known_timestamp(): void
+    {
+        $privacy = new Privacy;
+        $item = ['cerimoniaData' => '2027-02-10T14:30:00'];
+
+        self::assertSame($item, $privacy->sanitize($item, quarantine: true));
+        self::assertSame([], $privacy->unknown($item));
+        self::assertNull($privacy->sanitize(['cerimoniaData' => 'invalid'], quarantine: true)['cerimoniaData']);
+    }
 }
