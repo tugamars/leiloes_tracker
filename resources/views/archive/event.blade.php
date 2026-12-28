@@ -63,6 +63,22 @@
     </section>
 </div>
 
+@php
+    $extra = json_decode($event->extra, true) ?? [];
+    $cerimoniaData = \App\Collector\EventTime::parse($extra['cerimoniaData'] ?? null);
+@endphp
+
+@if($cerimoniaData || !empty($extra['cerimoniaLocal']) || !empty($extra['cerimoniaMorada']))
+    <section class="panel pad">
+        <h2>Cerimónia de encerramento</h2>
+        <dl class="facts">
+            @if($cerimoniaData)<dt>Data</dt><dd>{{ Display::date($cerimoniaData) }}</dd>@endif
+            @if(!empty($extra['cerimoniaLocal']))<dt>Local</dt><dd>{{ $extra['cerimoniaLocal'] }}</dd>@endif
+            @if(!empty($extra['cerimoniaMorada']))<dt>Morada</dt><dd>{{ $extra['cerimoniaMorada'] }}</dd>@endif
+        </dl>
+    </section>
+@endif
+
 @if($event->descricao || $event->observacoes || $attributes->isNotEmpty())
     <section class="panel pad">
         <h2>Descrição</h2>
