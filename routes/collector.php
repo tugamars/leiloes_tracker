@@ -145,6 +145,8 @@ Artisan::command('collector:replay {--catalog : Ler apenas o catálogo e os obje
     return 0;
 })->purpose('Reprocessar o arquivo num PostgreSQL secundário.');
 
+Schedule::command('archive:ine-sync')->dailyAt('04:15')->withoutOverlapping(60)->onOneServer();
+
 if (config('collector.enabled')) {
     Schedule::command('collector:daily')->dailyAt('02:00')->onOneServer();
 }
