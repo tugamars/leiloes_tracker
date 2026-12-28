@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Collector\Archive;
 use App\Collector\Ingest;
 use App\Collector\Media;
+use App\Collector\Signals;
 use App\Collector\Sweep;
 use App\Collector\Tasks;
 use App\Collector\Worker;
@@ -25,6 +26,28 @@ final class CollectionTest extends TestCase
         config(['collector.process_hmac_key' => 'segredo-exclusivo-do-teste', 'collector.normal_rps' => 1000]);
         Storage::fake('local');
         Http::preventStrayRequests();
+    }
+
+    public function test_unknown_field_alert_keeps_recent_distinct_source_examples(): void
+    {
+        $item = $this->fixture('detail-active')['item'];
+        $item['links'] = [['url' => 'https://example.test']];
+        app(Ingest::class)->detail($item, CarbonImmutable::now(), schedule: false);
+
+        $alert = DB::table('alerta')->where('tipo', 'campo_desconhecido')->where('chave', 'links')->first();
+        $this->assertDatabaseHas('alerta_exemplo', [
+            'alerta_id' => $alert->id, 'referencia' => $item['referencia'], 'id_origem' => $item['id'],
+        ]);
+        self::assertArrayNotHasKey('links', app(Archive::class)->read(DB::table('arquivo')->first()->uri));
+
+        for ($i = 1; $i <= 11; $i++) {
+            app(Signals::class)->raise('campo_desconhecido', 'links', 'Campo da fonte pendente de revisão.', 'LO'.$i, $i);
+        }
+        app(Signals::class)->raise('campo_desconhecido', 'links', 'Campo da fonte pendente de revisão.', 'LO11');
+
+        self::assertSame(10, DB::table('alerta_exemplo')->where('alerta_id', $alert->id)->count());
+        $this->assertDatabaseHas('alerta_exemplo', ['alerta_id' => $alert->id, 'referencia' => 'LO11', 'id_origem' => 11]);
+        $this->assertDatabaseMissing('alerta_exemplo', ['alerta_id' => $alert->id, 'referencia' => 'LO1']);
     }
 
     public function test_daily_collection_reports_media_backlog_without_failing_a_successful_sweep(): void

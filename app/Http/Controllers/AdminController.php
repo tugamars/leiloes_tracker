@@ -28,6 +28,8 @@ class AdminController extends Controller
         $closingDelay = (clone $backlog)->whereIn('tipo', ['fecho', 'ultima_hora', 'final'])
             ->selectRaw('percentile_cont(0.95) within group (order by extract(epoch from (now() - executar_em))) as delay')->value('delay');
         $alerts = DB::table('alerta')->whereNull('resolvido_em')->latest('ultima_ocorrencia')->limit(30)->get();
+        $examples = DB::table('alerta_exemplo')->whereIn('alerta_id', $alerts->pluck('id'))
+            ->orderByDesc('observado_em')->get()->groupBy('alerta_id');
         $links = DB::table('ligacao_candidata as c')->join('evento as e', 'e.id', '=', 'c.evento_id')
             ->where('c.estado', 'pendente')->latest('c.id')->limit(30)->get(['c.*', 'e.referencia']);
         $failures = DB::table('pedido')->where(fn ($query) => $query->whereNotNull('erro')->orWhere('http', '>=', 400))
@@ -46,7 +48,7 @@ class AdminController extends Controller
             'drop' => $previous?->total && $success->total < 0.7 * $previous->total,
         ];
 
-        return view('admin.index', compact('sweeps', 'success', 'tasks', 'alerts', 'links', 'failures', 'metrics'));
+        return view('admin.index', compact('sweeps', 'success', 'tasks', 'alerts', 'examples', 'links', 'failures', 'metrics'));
     }
 
     public function sweep(Sweep $sweep): RedirectResponse

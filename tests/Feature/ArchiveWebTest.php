@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Collector\Signals;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +32,8 @@ class ArchiveWebTest extends TestCase
         $this->get('/eventos/LO2222026')->assertOk()->assertSee('120 000,00');
         $this->get('/analise')->assertOk()->assertSee('Sem grupos com dados suficientes');
         $this->get('/admin')->assertForbidden();
-        $this->actingAs($admin)->get('/admin')->assertOk()->assertSee('Fila de recolha');
+        app(Signals::class)->raise('campo_desconhecido', 'links', 'Campo da fonte pendente de revisão.', 'LO2222026', 12345);
+        $this->actingAs($admin)->get('/admin')->assertOk()->assertSee('Fila de recolha')
+            ->assertSee('LO2222026')->assertSee('ID 12345')->assertSee('https://www.e-leiloes.pt/evento/LO2222026');
     }
 }

@@ -26,9 +26,12 @@
     <h2>Alertas em aberto</h2>
     @if($alerts->isEmpty())<p class="empty-inline">Sem alertas pendentes.</p>@else
         <div class="table-wrap">
-            <table><thead><tr><th>Tipo</th><th>Chave</th><th>Detalhe</th><th>Ocorrências</th><th>Última ocorrência</th><th>Ação</th></tr></thead><tbody>
+            <table><thead><tr><th>Tipo</th><th>Chave</th><th>Detalhe</th><th>Ocorrências</th><th>Exemplos na fonte</th><th>Última ocorrência</th><th>Ação</th></tr></thead><tbody>
                 @foreach($alerts as $alert)
-                    <tr><td>{{ $alert->tipo }}</td><td>{{ $alert->chave }}</td><td>{{ $alert->detalhe }}</td><td>{{ $alert->ocorrencias }}</td><td>{{ Display::date($alert->ultima_ocorrencia) }}</td>
+                    <tr><td>{{ $alert->tipo }}</td><td>{{ $alert->chave }}</td><td>{{ $alert->detalhe }}</td><td>{{ $alert->ocorrencias }}</td>
+                        <td>@forelse($examples->get($alert->id, collect()) as $example)
+                            <a href="{{ \App\Read\EventArchive::sourceUrl($example->referencia) }}" rel="noreferrer">{{ $example->referencia }}</a>@if($example->id_origem !== null) (ID {{ $example->id_origem }})@endif<br>
+                        @empty — @endforelse</td><td>{{ Display::date($alert->ultima_ocorrencia) }}</td>
                         <td><form method="post" action="{{ route('admin.resolve', $alert->id) }}">@csrf <button class="button secondary small">Resolver</button></form></td></tr>
                 @endforeach
             </tbody></table>

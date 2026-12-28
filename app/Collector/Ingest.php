@@ -121,7 +121,7 @@ final class Ingest
     {
         $data = $this->privacy->sanitize($item);
         foreach ($this->privacy->unknown($item) as $field) {
-            $this->signals->raise('campo_desconhecido', $field, 'Campo da fonte pendente de revisão.');
+            $this->signals->raise('campo_desconhecido', $field, 'Campo da fonte pendente de revisão.', $data['referencia'] ?? null, $data['id'] ?? null);
         }
 
         return $this->archive->canonical($data);
@@ -239,7 +239,7 @@ final class Ingest
         }
         foreach (['valorAbertura' => 0.50, 'valorMinimo' => 0.85] as $field => $ratio) {
             if (isset($data[$field]) && abs($data[$field] - round($data['valorBase'] * $ratio, 2)) >= 0.01) {
-                $this->signals->raise('valor_lo', $data['referencia'].':'.$field, 'Valor observado diferente da regra de referência LO.');
+                $this->signals->raise('valor_lo', $data['referencia'].':'.$field, 'Valor observado diferente da regra de referência LO.', $data['referencia'], $data['id'] ?? null);
             }
         }
     }
@@ -292,7 +292,7 @@ final class Ingest
                 DB::table('alerta')->where('tipo', 'codigo_desconhecido')->where('chave', "$domain:$id")
                     ->whereNull('resolvido_em')->update(['resolvido_em' => now()]);
             } elseif (! DB::table('codigo')->where('dominio', $domain)->where('id', $id)->exists()) {
-                $this->signals->raise('codigo_desconhecido', "$domain:$id", 'Código sem descrição disponível.');
+                $this->signals->raise('codigo_desconhecido', "$domain:$id", 'Código sem descrição disponível.', $data['referencia'], $data['id'] ?? null);
             }
         }
         if (isset($data['processoTribunal'])) {
@@ -334,7 +334,7 @@ final class Ingest
             default => 'anunciado',
         };
         if (in_array($old?->estado, ['encerrado', 'cancelado'], true) && $old->estado !== $state) {
-            $this->signals->raise('regressao_estado', $data['referencia'], "Estado alterado de {$old->estado} para $state.");
+            $this->signals->raise('regressao_estado', $data['referencia'], "Estado alterado de {$old->estado} para $state.", $data['referencia'], $data['id'] ?? null);
         }
 
         return $state;
@@ -364,7 +364,7 @@ final class Ingest
             return;
         }
         if ($previousAmount !== null && $amount < $previousAmount) {
-            $this->signals->raise('lance_inferior', $data['referencia'], 'O último lance observado diminuiu.');
+            $this->signals->raise('lance_inferior', $data['referencia'], 'O último lance observado diminuiu.', $data['referencia'], $data['id'] ?? null);
         }
         if (DB::table('lance')->where('evento_id', $id)->where('valor', $amount)->exists()) {
             return;

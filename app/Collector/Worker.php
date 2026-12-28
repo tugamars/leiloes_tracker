@@ -140,7 +140,7 @@ final class Worker
             return null;
         }
         if ($event->saida_em !== null && $final && $phase !== '0') {
-            $this->signals->raise('saida_sem_fecho', $ref, 'Evento ausente da listagem ainda aparece ativo no detalhe.');
+            $this->signals->raise('saida_sem_fecho', $ref, 'Evento ausente da listagem ainda aparece ativo no detalhe.', $ref);
             if ($phase === (string) array_key_last(config('collector.final_checks'))) {
                 $this->ingest->markUnconfirmed($ref, $now);
 

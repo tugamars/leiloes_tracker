@@ -19,7 +19,7 @@ final class PropertyData
             }
         }
         if (! $inside) {
-            $this->signals->raise('coordenadas', $reference, 'Coordenadas vazias ou fora dos limites de Portugal.');
+            $this->signals->raise('coordenadas', $reference, 'Coordenadas vazias ou fora dos limites de Portugal.', $reference, $data['id'] ?? null);
 
             return ['latitude' => null, 'longitude' => null, 'geom' => null];
         }
@@ -65,12 +65,12 @@ final class PropertyData
         $byPoint = $event->geom ? DB::table('territorio')->whereRaw('ST_Covers(geom, (?::geography)::geometry)', [$event->geom])->value('dicofre') : null;
         $distinct = array_unique(array_filter([...$codes, $byNames, $byPoint]));
         if (count($distinct) > 1) {
-            $this->signals->raise('territorio', $event->referencia, 'Divergência entre registo, nomes ou ponto.');
+            $this->signals->raise('territorio', $event->referencia, 'Divergência entre registo, nomes ou ponto.', $event->referencia, $event->id_origem);
         }
         $code = $codes[0] ?? $byNames ?? $byPoint;
         if ($code !== null) {
             if (DB::table('territorio')->exists() && ! DB::table('territorio')->where('dicofre', $code)->exists()) {
-                $this->signals->raise('territorio', $event->referencia, 'Código de freguesia ausente da CAOP importada.');
+                $this->signals->raise('territorio', $event->referencia, 'Código de freguesia ausente da CAOP importada.', $event->referencia, $event->id_origem);
             }
             DB::table('evento')->where('id', $event->id)->update(['dicofre' => $code]);
         }
