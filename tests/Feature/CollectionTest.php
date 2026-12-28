@@ -27,6 +27,20 @@ final class CollectionTest extends TestCase
         Http::preventStrayRequests();
     }
 
+    public function test_daily_collection_reports_media_backlog_without_failing_a_successful_sweep(): void
+    {
+        Storage::fake('s3');
+        config(['collector.enabled' => true, 'leiloes.storage_disk' => 's3', 'collector.media_backlog_limit' => 1]);
+        Http::fake(['*' => Http::response(['list' => [], 'pagination' => ['first' => 0, 'rows' => 12, 'total' => 0]])]);
+        app(Tasks::class)->enqueue('media', '123');
+
+        $this->artisan('collector:daily')->assertSuccessful();
+
+        $this->assertDatabaseHas('tarefa', ['tipo' => 'media', 'chave' => '123']);
+        $this->assertDatabaseHas('alerta', ['tipo' => 'atraso_media', 'chave' => 'fila']);
+        $this->assertDatabaseHas('varrimento', ['total' => 0, 'erro' => null]);
+    }
+
     public function test_active_file_is_filtered_versioned_and_kept_after_closing(): void
     {
         $at = CarbonImmutable::parse('2026-12-22T20:21:42Z');

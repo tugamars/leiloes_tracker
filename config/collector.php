@@ -6,6 +6,8 @@ return [
     'normal_rps' => (float) env('COLLECTOR_NORMAL_RPS', 1),
     'closing_rps' => (float) env('COLLECTOR_CLOSING_RPS', 5),
     'media_rps' => (float) env('COLLECTOR_MEDIA_RPS', 1),
+    'media_backlog_limit' => (int) env('COLLECTOR_MEDIA_BACKLOG_LIMIT', 1000),
+    'media_backlog_hours' => (int) env('COLLECTOR_MEDIA_BACKLOG_HOURS', 24),
     'process_hmac_key' => env('PROCESS_HMAC_KEY'),
     'replay_db_url' => env('COLLECTOR_REPLAY_DB_URL'),
     'timeout' => 20,
