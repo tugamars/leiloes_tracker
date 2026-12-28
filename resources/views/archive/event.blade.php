@@ -22,6 +22,8 @@
     @endforeach
 </div>
 
+@include('archive.benchmark')
+
 <div class="detail-grid">
     <section class="panel pad">
         <h2>Ficha</h2>

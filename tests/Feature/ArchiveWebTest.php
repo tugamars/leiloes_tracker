@@ -12,6 +12,33 @@ class ArchiveWebTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_event_compares_one_bid_with_the_applicable_ine_quarter(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(now()->setDate(2026, 12, 10));
+        $this->actingAs(User::factory()->create());
+        DB::table('codigo')->insert(['dominio' => 'subtipo', 'id' => 2, 'texto' => 'Apartamento']);
+        $id = DB::table('evento')->insertGetId([
+            'referencia' => 'LO2222026', 'tipo_id' => 1, 'modalidade' => 1, 'subtipo_id' => 2,
+            'estado' => 'em_curso', 'dicofre' => '121404', 'concelho' => 'Portalegre',
+            'tem_ficha_completa' => true, 'area_privativa' => 100, 'area_total' => 180,
+            'data_fim' => '2026-03-10', 'lance_atual' => 185000,
+        ]);
+        $url = '/eventos/LO2222026';
+        $this->get($url)->assertOk()->assertSee('Sem referência residencial');
+        foreach (['2026-T1' => 1500, '2026-T2' => 2450, '2027-T1' => 3000] as $quarter => $price) {
+            DB::table('referencia_mercado')->insert([
+                'dicofre' => '1214', 'periodo' => $quarter, 'valor_m2' => $price, 'fonte' => 'INE teste',
+            ]);
+        }
+        $this->get($url)->assertOk()->assertSee('2026-T2')->assertSee('Concelho de Portalegre')
+            ->assertSee('245 000,00 €')->assertSee('24,49% abaixo')->assertSee('60 000,00 €');
+        DB::table('evento')->where('id', $id)->update(['estado' => 'encerrado']);
+        $this->get($url)->assertOk()->assertSee('2026-T1')->assertSee('23,33% acima');
+        DB::table('atributo')->insert(['evento_id' => $id, 'chave' => 'quota_parte', 'valor' => '1/2', 'extrator_versao' => '1']);
+        $this->get($url)->assertOk()->assertSee('1 500,00 €/m²')->assertDontSee('150 000,00 €');
+    }
+
     public function test_alert_type_filter_applies_before_the_display_limit(): void
     {
         $this->withoutVite();

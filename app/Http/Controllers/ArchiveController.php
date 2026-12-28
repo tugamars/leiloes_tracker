@@ -33,7 +33,7 @@ class ArchiveController extends Controller
         return view('archive.index', compact('events', 'filters', 'points', 'codes', 'courts'));
     }
 
-    public function event(string $referencia, EventArchive $archive): View
+    public function event(string $referencia, EventArchive $archive, Statistics $statistics): View
     {
         $event = $archive->event($referencia);
         $lances = $archive->lances($event->id);
@@ -44,8 +44,12 @@ class ArchiveController extends Controller
         $articles = DB::table('artigo_matricial')->whereIn('registo_predial_id', $registry->pluck('id'))->orderBy('id')->get()->groupBy('registo_predial_id');
         $attributes = DB::table('atributo')->where('evento_id', $event->id)->orderBy('chave')->get();
         $source = EventArchive::sourceUrl($event->referencia);
+        $benchmark = $statistics->eventBenchmark($event);
+        $area = $event->area_privativa > 0 ? $event->area_privativa : $event->area_total;
+        $estimate = $benchmark && $area > 0 && $attributes->pluck('chave')->intersect(['quota_parte', 'lote'])->isEmpty()
+            ? round($area * $benchmark->valor_m2, 2) : null;
 
-        return view('archive.event', compact('event', 'lances', 'versions', 'media', 'photos', 'registry', 'articles', 'attributes', 'source'));
+        return view('archive.event', compact('event', 'lances', 'versions', 'media', 'photos', 'registry', 'articles', 'attributes', 'source', 'benchmark', 'area', 'estimate'));
     }
 
     public function property(int $id, EventArchive $archive): View
