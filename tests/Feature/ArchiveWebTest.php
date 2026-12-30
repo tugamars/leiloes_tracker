@@ -87,7 +87,7 @@ class ArchiveWebTest extends TestCase
 
         $this->get('/')->assertRedirect(route('login'));
         $this->get('/entrar')->assertOk()->assertSee('Iniciar sessão');
-        $this->actingAs($reader)->get('/')->assertOk()->assertSee('Moradia de demonstração');
+        $this->actingAs($reader)->get('/pesquisa')->assertOk()->assertSee('Moradia de demonstração');
         $this->get('/eventos/LO2222026')->assertOk()->assertSee('120 000,00');
         $this->get('/analise')->assertOk()->assertSee('Sem grupos com dados suficientes');
         $this->get('/admin')->assertForbidden();

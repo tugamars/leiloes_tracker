@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Read\EventArchive;
 use App\Read\EventSearch;
 use App\Read\Statistics;
+use App\Read\Market;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -13,6 +14,30 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ArchiveController extends Controller
 {
+    public function dashboard(EventSearch $search): View
+    {
+        $now = now()->toImmutable();
+        $active = $search->query()->select('evento.*')->whereIn('estado', Market::ACTIVE)
+            ->where(fn ($q) => $q->whereNull('data_fim')->orWhere('data_fim', '>', $now));
+        $recent = fn ($q) => $q->whereBetween(DB::raw('coalesce(data_publicacao, primeira_observacao)'), [$now->subDays(7), $now]);
+        $ending = fn ($q) => $q->where('data_fim', '<=', $now->addHours(48));
+
+        $missing = (clone $active)->whereRaw(EventSearch::area().' is null')
+            ->where(fn ($q) => $q->where($recent)->orWhere($ending));
+        Market::urban($missing);
+        Market::join($active);
+        Market::comparable($active);
+        $ranked = $active->selectRaw('mercado.zona, mercado.classe, '.Market::estimate().' as estimativa, '.Market::discount().' as desconto')
+            ->whereRaw(Market::PRICE.' > 0 and '.Market::PRICE.' < '.Market::estimate())
+            ->orderByDesc('desconto')->orderBy('data_fim')->orderBy('evento.id');
+
+        return view('archive.dashboard', [
+            'weekly' => (clone $ranked)->where($recent)->simplePaginate(10, ['*'], 'semana')->withQueryString(),
+            'closing' => $ranked->where($ending)->where('lance_atual', '>', 0)->simplePaginate(10, ['*'], 'fim')->withQueryString(),
+            'missing' => $missing->orderBy('data_fim')->orderBy('id')->simplePaginate(10, ['*'], 'area')->withQueryString(),
+        ]);
+    }
+
     public function index(Request $request, EventSearch $search): View
     {
         $filters = $search->validate($request->query());
