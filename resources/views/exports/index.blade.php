@@ -13,6 +13,11 @@
         <h2 id="create-export">Nova exportação</h2>
         <form action="{{ route('exports.store') }}" method="POST" class="stack">
             @csrf
+            @foreach(\App\Read\EventSearch::FACETS as $facet => $column)
+                @foreach($filters[$facet] ?? [] as $value)
+                    <input type="hidden" name="filtros[{{ $facet }}][]" value="{{ $value }}">
+                @endforeach
+            @endforeach
             @foreach($filters['zonas'] ?? [] as $zone)
                 <input type="hidden" name="filtros[zonas][]" value="{{ $zone }}">
             @endforeach

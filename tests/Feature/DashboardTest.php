@@ -11,6 +11,32 @@ class DashboardTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_multiple_location_and_property_filters_apply_to_dashboard_and_search(): void
+    {
+        $this->withoutVite()->actingAs(User::factory()->create());
+        foreach (['Apartamento', 'Moradia'] as $i => $name) {
+            DB::table('codigo')->insert(['dominio' => 'subtipo', 'id' => $i + 1, 'texto' => $name]);
+        }
+        foreach ([2, 3] as $id) {
+            DB::table('codigo')->insert(['dominio' => 'tipologia', 'id' => $id, 'texto' => "T$id"]);
+        }
+        DB::table('referencia_mercado')->insert(['dicofre' => '121404', 'periodo' => now()->isoFormat('YYYY-[T]Q'), 'valor_m2' => 2000, 'fonte' => 'INE teste']);
+        foreach ([
+            ['Lisboa', 'Sintra', 1, 2], ['Porto', 'Porto', 2, 3], ['Lisboa', 'Oeiras', 1, 2],
+        ] as $i => [$district, $town, $subtype, $type]) {
+            DB::table('evento')->insert(['referencia' => 'LO'.($i + 200), 'tipo_id' => 1,
+                'modalidade' => 1, 'estado' => 'em_curso', 'dicofre' => '121404',
+                'distrito' => $district, 'concelho' => $town, 'subtipo_id' => $subtype, 'tipologia_id' => $type,
+                'area_total' => 100, 'valor_base' => 10000, 'data_publicacao' => now()->subDay()]);
+        }
+        $query = http_build_query(['distritos' => ['Lisboa', 'Porto'], 'concelhos' => ['Sintra', 'Porto'],
+            'subtipos' => [1, 2], 'tipologias' => [2, 3]]);
+        foreach (['/', '/pesquisa'] as $path) {
+            $this->get($path.'?'.$query)->assertOk()->assertSee('LO200')->assertSee('LO201')->assertDontSee('LO202');
+            $this->getJson($path.'?subtipos[]=invalid')->assertUnprocessable();
+        }
+    }
+
     public function test_excluded_subtypes_never_receive_market_estimates(): void
     {
         $this->withoutVite()->actingAs(User::factory()->create());
