@@ -122,7 +122,7 @@ class EventSearch
 
     public static function area(): string
     {
-        return 'coalesce(nullif(area_privativa, 0), nullif(area_total, 0))';
+        return '(case when area_privativa > 0 then area_privativa when area_total > 0 then area_total end)';
     }
 
     public static function dates(Builder $query, ?string $start, ?string $end): void
