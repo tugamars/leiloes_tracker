@@ -19,7 +19,7 @@ final class Ingest
         'iniciado' => 'iniciado', 'terminado' => 'terminado', 'cancelado' => 'cancelado', 'num_executados' => 'num_executados',
     ];
 
-    private const TIMESTAMPS = ['dataInicio' => 'data_inicio', 'dataFim' => 'data_fim', 'dataFimInicial' => 'data_fim_inicial'];
+    private const TIMESTAMPS = ['dataPublicacao' => 'data_publicacao', 'dataInicio' => 'data_inicio', 'dataFim' => 'data_fim', 'dataFimInicial' => 'data_fim_inicial'];
 
     private const LIST_HASH = ['lanceAtual', 'dataFim', 'cancelado', 'terminado', 'iniciado', 'valorBase', 'valorMinimo', 'titulo', 'capa'];
 

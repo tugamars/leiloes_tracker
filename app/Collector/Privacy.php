@@ -26,7 +26,7 @@ final class Privacy
 
     private const FLAGS = ['iniciado', 'terminado', 'cancelado', 'ivaCobrar', 'ultimos5m', 'informacaoMinima'];
 
-    private const TIMES = ['dataInicio', 'dataFim', 'dataFimInicial', 'dataServidor', 'dataAtualizacao', 'cerimoniaData'];
+    private const TIMES = ['dataPublicacao', 'dataInicio', 'dataFim', 'dataFimInicial', 'dataServidor', 'dataAtualizacao', 'cerimoniaData'];
 
     private const OMITTED = [
         'executados', 'gestorNome', 'gestorEmail', 'gestorTelefone', 'gestorFax', 'gestorMorada',
