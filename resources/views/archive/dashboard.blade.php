@@ -3,7 +3,7 @@
 @php use App\Support\Display; @endphp
 @section('content')
 <header class="page-head">
-    <div><h1>Oportunidades</h1><p>Imóveis urbanos abaixo da estimativa do INE, por ordem de desconto.</p></div>
+    <div><h1>Oportunidades</h1><p>Imóveis urbanos por ordem de desconto face à mediana residencial do INE.</p></div>
     <a class="button" href="{{ route('events.index') }}">Pesquisar imóveis</a>
 </header>
 <div class="deal-grid">
@@ -23,6 +23,9 @@
                     <p>Estimativa INE <strong>{{ Display::euro($item->estimativa) }}</strong></p>
                     <small class="muted">{{ $item->periodo_ine }} · DICOFRE {{ $item->zona }} · {{ $item->classe }}</small>
                 @endisset
+                @if($items === $weekly)
+                    <p>{{ $item->data_publicacao ? 'Publicado' : 'Detetado' }} · {{ Display::date($item->data_publicacao ?? $item->primeira_observacao) }}</p>
+                @endif
                 <p>Fim · {{ Display::date($item->data_fim) }}</p>
             </article>
         @empty

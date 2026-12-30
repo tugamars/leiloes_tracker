@@ -43,6 +43,27 @@ class DashboardTest extends TestCase
         $this->get('/pesquisa?preco_m2_min=800&desconto_min=60')->assertSee('LO2')->assertDontSee('LO1');
     }
 
+    public function test_urban_registry_and_territorial_priority(): void
+    {
+        $this->withoutVite()->actingAs(User::factory()->create());
+        DB::table('codigo')->insert(['dominio' => 'tipologia', 'id' => 3, 'texto' => 'T3']);
+        $id = DB::table('evento')->insertGetId([
+            'referencia' => 'LO15', 'tipo_id' => 1, 'tipologia_id' => 3, 'modalidade' => 1,
+            'estado' => 'em_curso', 'dicofre' => '121404', 'area_privativa' => 100, 'valor_base' => 10000,
+            'primeira_observacao' => now()->subDay(),
+        ]);
+        $registry = DB::table('registo_predial')->insertGetId(['evento_id' => $id]);
+        DB::table('artigo_matricial')->insert(['registo_predial_id' => $registry, 'numero' => '12', 'tipo' => 'urbana']);
+        foreach ([['1214', 'T3', 1500], ['121404', 'total', 1600], ['121404', 'T3', 1700]] as [$zone, $type, $price]) {
+            DB::table('referencia_mercado')->insert(['dicofre' => $zone, 'periodo' => now()->isoFormat('YYYY-[T]Q'),
+                'tipologia' => $type, 'valor_m2' => $price, 'fonte' => 'INE teste']);
+            $this->get('/')->assertOk()->assertViewHas('weekly', fn ($p) => $p->first()->estimativa == $price * 100);
+        }
+        DB::table('artigo_matricial')->update(['tipo' => 'rústica']);
+        $this->get('/')->assertOk()->assertDontSee('LO15');
+        $this->getJson('/pesquisa?zonas[]=invalida')->assertUnprocessable();
+    }
+
     public function test_zone_union_boundaries_and_ownership(): void
     {
         $this->withoutVite()->actingAs(User::factory()->create());
