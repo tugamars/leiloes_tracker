@@ -11,6 +11,28 @@ class DashboardTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_excluded_subtypes_never_receive_market_estimates(): void
+    {
+        $this->withoutVite()->actingAs(User::factory()->create());
+        DB::table('referencia_mercado')->insert(['dicofre' => '121404', 'periodo' => now()->isoFormat('YYYY-[T]Q'),
+            'valor_m2' => 2000, 'fonte' => 'INE teste']);
+        foreach (['Loja', 'Garagem / Arrumos', 'Armazém / Indústria', 'Terreno Construção', 'Escritório', 'Rústico', 'Apartamento'] as $i => $type) {
+            DB::table('codigo')->insert(['dominio' => 'subtipo', 'id' => $i + 1, 'texto' => $type]);
+            $id = DB::table('evento')->insertGetId([
+                'referencia' => 'LO'.($i + 100), 'tipo_id' => 1, 'subtipo_id' => $i + 1,
+                'modalidade' => 1, 'estado' => 'em_curso', 'dicofre' => '121404',
+                'area_total' => 100, 'valor_base' => 10000, 'data_fim' => now()->addHour(), 'data_publicacao' => now()->subDay(),
+            ]);
+            $registry = DB::table('registo_predial')->insertGetId(['evento_id' => $id]);
+            DB::table('artigo_matricial')->insert(['registo_predial_id' => $registry, 'numero' => '1', 'tipo' => 'urbana']);
+            $event = DB::table('evento')->find($id);
+            $benchmark = app(\App\Read\Statistics::class)->eventBenchmark($event);
+            $this->assertSame($type === 'Apartamento', $benchmark !== null);
+        }
+        $this->get('/')->assertOk()->assertViewHas('weekly', fn ($p) => $p->pluck('referencia')->all() === ['LO106']);
+        $this->get('/pesquisa?desconto_min=10')->assertOk()->assertSee('LO106')->assertDontSee('LO100');
+    }
+
     public function test_rankings_and_price_filters(): void
     {
         $this->withoutVite()->actingAs(User::factory()->create());

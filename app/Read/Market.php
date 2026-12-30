@@ -11,6 +11,11 @@ final class Market
 
     public const ACTIVE = ['anunciado', 'em_curso', 'em_prorrogacao'];
 
+    public const EXCLUDED_SUBTYPES = [
+        'loja', 'garagem / arrumos', 'armazém / indústria',
+        'terreno construção', 'escritório', 'rústico',
+    ];
+
     public static function estimate(): string
     {
         return 'round('.EventSearch::area().' * mercado.valor_m2, 2)';
@@ -23,6 +28,10 @@ final class Market
 
     public static function urban(Builder $query): void
     {
+        $query->whereNotExists(fn ($codes) => $codes->from('codigo as excluded')
+            ->where('excluded.dominio', 'subtipo')->whereColumn('excluded.id', 'evento.subtipo_id')
+            ->whereIn(DB::raw("lower(trim(regexp_replace(excluded.texto, '\\s*/\\s*', ' / ', 'g')))"), self::EXCLUDED_SUBTYPES));
+
         $articles = DB::table('registo_predial as r')->join('artigo_matricial as a', 'a.registo_predial_id', '=', 'r.id')
             ->whereColumn('r.evento_id', 'evento.id')->whereRaw("nullif(trim(a.tipo),'') is not null");
         $urban = (clone $articles)->whereRaw("lower(trim(a.tipo)) in ('urbana','urbano','u')");
