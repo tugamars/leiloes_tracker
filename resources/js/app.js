@@ -1,4 +1,5 @@
 import '../css/app.css';
+import { zoneEditor } from './search';
 
 const mapContainer = document.querySelector('#mapa');
 if (mapContainer) {
@@ -39,6 +40,7 @@ if (mapContainer) {
             row.addEventListener('focusout', () => marker?.getElement()?.classList.remove('active'));
         });
 
+        zoneEditor(map, L);
         const button = document.querySelector('[data-use-map]');
         button.hidden = false;
         button.addEventListener('click', () => {

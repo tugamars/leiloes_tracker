@@ -32,13 +32,16 @@
         <div class="form-grid advanced">
             <label>DICOFRE <input name="dicofre" value="{{ $filters['dicofre'] ?? '' }}" inputmode="numeric" pattern="[0-9]{2}([0-9]{2}){0,2}" placeholder="2, 4 ou 6 dígitos"></label>
             @foreach(['subtipo' => 'Subtipo', 'tipologia' => 'Tipologia'] as $name => $label)
-                <label>{{ $label }} <input name="{{ $name }}" type="number" min="1" value="{{ $filters[$name] ?? '' }}" list="{{ $name }}-codes"></label>
-                <datalist id="{{ $name }}-codes">@foreach($codes->get($name, collect()) as $code)<option value="{{ $code->id }}">{{ $code->texto }}</option>@endforeach</datalist>
+                <label>{{ $label }} <select name="{{ $name }}"><option value="">Todos</option>
+                    @foreach($codes->get($name, collect()) as $code)
+                        <option value="{{ $code->id }}" @selected(($filters[$name] ?? '') == $code->id)>{{ $code->texto }}</option>
+                    @endforeach
+                </select></label>
             @endforeach
             <label>Tribunal <select name="tribunal_id"><option value="">Todos</option>
                 @foreach($courts as $court)<option value="{{ $court->id }}" @selected((string)($filters['tribunal_id'] ?? '') === (string)$court->id)>{{ $court->nome }}</option>@endforeach
             </select></label>
-            @foreach(['valor_base_min'=>'Base mínima (€)', 'valor_base_max'=>'Base máxima (€)', 'area_min'=>'Área mínima (m²)', 'area_max'=>'Área máxima (m²)'] as $name => $label)
+            @foreach([ 'area_min'=>'Área mínima (m²)', 'area_max'=>'Área máxima (m²)'] as $name => $label)
                 <label>{{ $label }} <input name="{{ $name }}" type="number" min="0" step="0.01" value="{{ $filters[$name] ?? '' }}"></label>
             @endforeach
             <label>Fim a partir de <input name="fim_de" type="date" value="{{ $filters['fim_de'] ?? '' }}"></label>
@@ -50,8 +53,37 @@
             </select></label>
             <label>Área do mapa <input name="bbox" value="{{ $filters['bbox'] ?? '' }}" placeholder="Oeste, sul, este, norte"></label>
         </div>
+        <div class="form-grid advanced prices">
+            @foreach(['valor_base'=>'Valor base (€)', 'lance'=>'Proposta mais alta (€)', 'preco_m2'=>'Preço por m² (€)'] as $name => $label)
+                @php
+                    $low = $filters[$name.'_min'] ?? 0;
+                    $high = $filters[$name.'_max'] ?? null;
+                    $cap = max($name === 'preco_m2' ? 10000 : 1000000, $low * 2, ($high ?? 0) * 2);
+                @endphp
+                <fieldset class="price-range">
+                    <legend>{{ $label }}</legend>
+                    <output></output>
+                    <div class="track">
+                        <input type="range" min="0" max="{{ $cap }}" step="any" value="{{ $low }}" aria-label="{{ $label }} mínimo">
+                        <input type="range" min="0" max="{{ $cap }}" step="any" value="{{ $high ?? $cap }}" aria-label="{{ $label }} máximo">
+                    </div>
+                    <input type="hidden" name="{{ $name }}_min" value="{{ $filters[$name.'_min'] ?? '' }}">
+                    <input type="hidden" name="{{ $name }}_max" value="{{ $high }}">
+                    <button class="scale" type="button">Duplicar escala</button>
+                </fieldset>
+            @endforeach
+            <label>Desconto mínimo INE (%) <input name="desconto_min" type="number" min="0" max="100" step="0.01" value="{{ $filters['desconto_min'] ?? '' }}" placeholder="Ex. 20"></label>
+        </div>
+        <p class="muted">O preço por m² e o desconto usam o último lance ou, na sua ausência, o valor base.</p>
         <a class="clear-filters" href="{{ route('events.index') }}">Limpar filtros</a>
     </details>
+    @if($zones->isNotEmpty())
+        <div class="zone-list"><strong>Minhas zonas</strong>
+            @foreach($zones as $zone)
+                <label><input type="checkbox" name="zonas[]" value="{{ $zone->id }}" @checked(in_array($zone->id, $filters['zonas'] ?? []))> {{ $zone->nome }}</label>
+            @endforeach
+        </div>
+    @endif
 </form>
 
 <div class="search-results">
@@ -80,6 +112,24 @@
     </section>
     <section class="panel map-panel" aria-labelledby="map-heading">
         <div class="section-head"><h2 id="map-heading">Mapa</h2><span class="muted">{{ $points->count() }} com coordenadas</span></div>
+        <script type="application/json" id="zones">@json($zones, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)</script>
+        <div class="map-actions" id="zone-tools" data-url="{{ route('zones.store') }}" data-token="{{ csrf_token() }}">
+            <button type="button" class="button small" id="draw">Desenhar zona</button>
+            @if($zones->isNotEmpty())
+                <select id="edit-zone" aria-label="Editar zona"><option value="">Editar zona guardada…</option>
+                    @foreach($zones as $zone)<option value="{{ $zone->id }}">{{ $zone->nome }}</option>@endforeach
+                </select>
+            @endif
+            <div id="editor" hidden>
+                <p>Clique no mapa para adicionar pontos. Arraste os vértices para ajustar.</p>
+                <input id="zone-name" maxlength="80" placeholder="Nome da zona" aria-label="Nome da zona">
+                <button class="button small" id="save">Guardar</button>
+                <button class="button small secondary" id="undo">Retirar ponto</button>
+                <button class="button small secondary" id="cancel">Cancelar</button>
+                <button class="button small secondary" id="remove">Apagar zona</button>
+                <p role="alert" id="zone-error"></p>
+            </div>
+        </div>
         <div id="mapa" class="map" aria-label="Mapa dos eventos desta página" data-tiles="{{ config('leiloes.tile_url') }}"></div>
         <script type="application/json" id="map-points">@json($points, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)</script>
         <div class="map-actions">
