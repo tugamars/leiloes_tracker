@@ -31,6 +31,13 @@ class EventSearch
             'tribunal_id' => ['nullable', 'integer', 'min:1'],
             'valor_base_min' => ['nullable', 'numeric', 'between:0,999999999999.99'],
             'valor_base_max' => ['nullable', 'numeric', 'between:0,999999999999.99'],
+            'lance_min' => 'nullable|numeric|between:0,999999999999.99',
+            'lance_max' => 'nullable|numeric|between:0,999999999999.99',
+            'preco_m2_min' => 'nullable|numeric|min:0',
+            'preco_m2_max' => 'nullable|numeric|min:0',
+            'desconto_min' => 'nullable|numeric|between:0,100',
+            'zonas' => ['sometimes', 'array', 'list', 'max:100', Rule::exists('zona_pesquisa', 'id')->where('user_id', auth()->id())],
+            'zonas.*' => 'integer|min:1|distinct',
             'area_min' => ['nullable', 'numeric', 'between:0,999999999999.99'],
             'area_max' => ['nullable', 'numeric', 'between:0,999999999999.99'],
             'fim_de' => ['nullable', 'date_format:Y-m-d'],
@@ -40,7 +47,7 @@ class EventSearch
             'cursor' => ['nullable', 'string', 'max:512'],
             'limite' => ['nullable', 'integer', 'between:1,100'],
         ])->after(function ($validation) use ($input): void {
-            foreach ([['valor_base_min', 'valor_base_max'], ['area_min', 'area_max'], ['fim_de', 'fim_ate']] as [$min, $max]) {
+            foreach ([['valor_base_min', 'valor_base_max'], ['area_min', 'area_max'], ['lance_min', 'lance_max'], ['preco_m2_min', 'preco_m2_max'], ['fim_de', 'fim_ate']] as [$min, $max]) {
                 if ($validation->errors()->missing($min) && $validation->errors()->missing($max)
                     && isset($input[$min], $input[$max]) && $input[$min] > $input[$max]) {
                     $validation->errors()->add($max, 'O limite superior tem de ser igual ou superior ao limite inferior.');
@@ -49,7 +56,7 @@ class EventSearch
         })->validate();
     }
 
-    public function query(array $filters = []): Builder
+    public function query(array $filters = [], ?int $owner = null): Builder
     {
         $query = DB::table('evento')->where('tipo_id', 1);
 
@@ -72,7 +79,23 @@ class EventSearch
             $query->whereRaw("(coalesce(titulo, '') || ' ' || coalesce(descricao, '')) ILIKE ?", ['%'.$words.'%']);
         }
 
+        if (! empty($filters['zonas'])) {
+            $query->whereExists(fn ($q) => $q->from('zona_pesquisa')
+                ->where('user_id', $owner ?? auth()->id())->whereIn('id', $filters['zonas'])
+                ->whereRaw('ST_Covers(geom, ST_SetSRID(ST_MakePoint(evento.longitude, evento.latitude), 4326))'));
+        }
+        if (isset($filters['desconto_min'])) {
+            $query->select('evento.*');
+            Market::join($query);
+            Market::comparable($query);
+            $query->whereRaw(Market::discount().' >= ?', [$filters['desconto_min']]);
+        }
+        $price = Market::PRICE.' / '.self::area();
         $ranges = [
+            'lance_min' => ['lance_atual', '>='],
+            'lance_max' => ['lance_atual', '<='],
+            'preco_m2_min' => [$price, '>='],
+            'preco_m2_max' => [$price, '<='],
             'valor_base_min' => ['valor_base', '>='],
             'valor_base_max' => ['valor_base', '<='],
             'area_min' => [self::area(), '>='],

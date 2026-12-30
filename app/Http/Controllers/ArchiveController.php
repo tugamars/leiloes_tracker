@@ -55,7 +55,10 @@ class ArchiveController extends Controller
         $codes = DB::table('codigo')->whereNotNull('texto')->orderBy('texto')->get()->groupBy('dominio');
         $courts = DB::table('tribunal')->orderBy('nome')->get(['id', 'nome']);
 
-        return view('archive.index', compact('events', 'filters', 'points', 'codes', 'courts'));
+        $zones = DB::table('zona_pesquisa')->where('user_id', $request->user()->id)
+            ->selectRaw('id, nome, ST_AsGeoJSON(geom, 15) as shape')->orderBy('nome')->get();
+
+        return view('archive.index', compact('events', 'filters', 'points', 'codes', 'courts', 'zones'));
     }
 
     public function event(string $referencia, EventArchive $archive, Statistics $statistics): View
