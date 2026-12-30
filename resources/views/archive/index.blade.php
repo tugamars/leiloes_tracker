@@ -31,13 +31,6 @@
         <summary>Mais filtros</summary>
         <div class="form-grid advanced">
             <label>DICOFRE <input name="dicofre" value="{{ $filters['dicofre'] ?? '' }}" inputmode="numeric" pattern="[0-9]{2}([0-9]{2}){0,2}" placeholder="2, 4 ou 6 dígitos"></label>
-            @foreach(['subtipo' => 'Subtipo', 'tipologia' => 'Tipologia'] as $name => $label)
-                <label>{{ $label }} <select name="{{ $name }}"><option value="">Todos</option>
-                    @foreach($codes->get($name, collect()) as $code)
-                        <option value="{{ $code->id }}" @selected(($filters[$name] ?? '') == $code->id)>{{ $code->texto }}</option>
-                    @endforeach
-                </select></label>
-            @endforeach
             <label>Tribunal <select name="tribunal_id"><option value="">Todos</option>
                 @foreach($courts as $court)<option value="{{ $court->id }}" @selected((string)($filters['tribunal_id'] ?? '') === (string)$court->id)>{{ $court->nome }}</option>@endforeach
             </select></label>
@@ -53,6 +46,7 @@
             </select></label>
             <label>Área do mapa <input name="bbox" value="{{ $filters['bbox'] ?? '' }}" placeholder="Oeste, sul, este, norte"></label>
         </div>
+        @include('archive.facets')
         <div class="form-grid advanced prices">
             @foreach(['valor_base'=>'Valor base (€)', 'lance'=>'Proposta mais alta (€)', 'preco_m2'=>'Preço por m² (€)'] as $name => $label)
                 @php

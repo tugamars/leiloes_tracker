@@ -6,6 +6,14 @@
     <div><h1>Oportunidades</h1><p>Imóveis urbanos por ordem de desconto face à mediana residencial do INE.</p></div>
     <a class="button" href="{{ route('events.index') }}">Pesquisar imóveis</a>
 </header>
+<form method="get" action="{{ route('dashboard') }}" class="panel filter-panel">
+    <h2>Filtrar oportunidades</h2>
+    @include('archive.facets')
+    <div class="map-actions">
+        <button class="button" type="submit">Aplicar filtros</button>
+        <a class="button secondary" href="{{ route('dashboard') }}">Limpar filtros</a>
+    </div>
+</form>
 <div class="deal-grid">
 @foreach([['Novos nos últimos 7 dias', $weekly], ['A terminar em 48 horas', $closing], ['Sem área disponível', $missing]] as [$title, $items])
     <section class="panel results">

@@ -14,10 +14,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ArchiveController extends Controller
 {
-    public function dashboard(EventSearch $search): View
+    public function dashboard(Request $request, EventSearch $search): View
     {
+        $filters = $request->validate($search->facetRules());
+        $facets = $search->facetOptions();
         $now = now()->toImmutable();
-        $active = $search->query()->select('evento.*')->whereIn('estado', Market::ACTIVE)
+        $active = $search->query($filters)->select('evento.*')->whereIn('estado', Market::ACTIVE)
             ->where(fn ($q) => $q->whereNull('data_fim')->orWhere('data_fim', '>', $now));
         $recent = fn ($q) => $q->whereBetween(DB::raw('coalesce(data_publicacao, primeira_observacao)'), [$now->subDays(7), $now]);
         $ending = fn ($q) => $q->where('data_fim', '<=', $now->addHours(48));
@@ -32,6 +34,8 @@ class ArchiveController extends Controller
             ->orderByDesc('desconto')->orderBy('data_fim')->orderBy('evento.id');
 
         return view('archive.dashboard', [
+            'filters' => $filters,
+            'facets' => $facets,
             'weekly' => (clone $ranked)->where($recent)->simplePaginate(10, ['*'], 'semana')->withQueryString(),
             'closing' => $ranked->where($ending)->where('lance_atual', '>', 0)->simplePaginate(10, ['*'], 'fim')->withQueryString(),
             'missing' => $missing->orderBy('data_fim')->orderBy('id')->simplePaginate(10, ['*'], 'area')->withQueryString(),
@@ -53,12 +57,13 @@ class ArchiveController extends Controller
             ])->values();
 
         $codes = DB::table('codigo')->whereNotNull('texto')->orderBy('texto')->get()->groupBy('dominio');
+        $facets = $search->facetOptions();
         $courts = DB::table('tribunal')->orderBy('nome')->get(['id', 'nome']);
 
         $zones = DB::table('zona_pesquisa')->where('user_id', $request->user()->id)
             ->selectRaw('id, nome, ST_AsGeoJSON(geom, 15) as shape')->orderBy('nome')->get();
 
-        return view('archive.index', compact('events', 'filters', 'points', 'codes', 'courts', 'zones'));
+        return view('archive.index', compact('events', 'filters', 'points', 'codes', 'courts', 'zones', 'facets'));
     }
 
     public function event(string $referencia, EventArchive $archive, Statistics $statistics): View

@@ -164,6 +164,9 @@ tr:last-child td { border-bottom: 0; }
 
 .deal-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap:1rem; align-items:start }
 .deal-grid .status { background:#daf3df; color:#15563e }
+.property-facets select { min-height: 9rem; }
+.facet-hint { font-size: .85rem; }
+.filter-panel + .deal-grid { margin-top: 1rem; }
 .zone-list { display:flex; flex-wrap:wrap; gap:1rem; margin-top:1rem }
 .zone-list label { display:flex; align-items:center }
 .vertex { background:white; border:3px solid #b46412; border-radius:50% }

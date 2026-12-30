@@ -19,9 +19,37 @@ class EventSearch
 
     public const MODALITIES = ['LO' => 1, 'NP' => 2];
 
+    public const FACETS = [
+        'distritos' => 'distrito', 'concelhos' => 'concelho',
+        'subtipos' => 'subtipo_id', 'tipologias' => 'tipologia_id',
+    ];
+
+    public function facetOptions(): array
+    {
+        return [
+            'distritos' => DB::table('evento')->where('tipo_id', 1)->whereNotNull('distrito')->distinct()->orderBy('distrito')->pluck('distrito', 'distrito'),
+            'concelhos' => DB::table('evento')->where('tipo_id', 1)->whereNotNull('concelho')->distinct()->orderBy('concelho')->pluck('concelho', 'concelho'),
+            'subtipos' => DB::table('codigo')->where('dominio', 'subtipo')->whereNotNull('texto')->orderBy('texto')->pluck('texto', 'id'),
+            'tipologias' => DB::table('codigo')->where('dominio', 'tipologia')->whereNotNull('texto')->orderBy('texto')->pluck('texto', 'id'),
+        ];
+    }
+
+    public function facetRules(): array
+    {
+        $rules = [];
+        foreach (self::FACETS as $name => $column) {
+            $rules[$name] = 'sometimes|array|list|max:100';
+            $rules[$name.'.*'] = in_array($name, ['subtipos', 'tipologias'], true)
+                ? 'required|integer|between:1,2147483647|distinct'
+                : 'required|string|max:200|distinct';
+        }
+
+        return $rules;
+    }
+
     public function validate(array $input): array
     {
-        return Validator::make($input, [
+        return Validator::make($input, $this->facetRules() + [
             'q' => ['nullable', 'string', 'max:200'],
             'modalidade' => ['nullable', Rule::in(array_keys(self::MODALITIES))],
             'estado' => ['nullable', Rule::in(self::STATES)],
@@ -59,6 +87,12 @@ class EventSearch
     public function query(array $filters = [], ?int $owner = null): Builder
     {
         $query = DB::table('evento')->where('tipo_id', 1);
+
+        foreach (self::FACETS as $name => $column) {
+            if (! empty($filters[$name])) {
+                $query->whereIn($column, $filters[$name]);
+            }
+        }
 
         foreach (['estado' => 'estado', 'subtipo' => 'subtipo_id', 'tipologia' => 'tipologia_id', 'tribunal_id' => 'tribunal_id'] as $filter => $column) {
             if (isset($filters[$filter])) {
