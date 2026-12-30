@@ -20,7 +20,9 @@ final class ArchiveCatalog
 
         try {
             DB::transaction(function () use ($stream): void {
-                DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+                if (DB::transactionLevel() === 1) {
+                    DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+                }
                 $territories = DB::table('territorio')->select('dicofre', 'distrito', 'concelho', 'freguesia')
                     ->selectRaw('ST_AsEWKT(geom) AS geometria')->orderBy('dicofre')->cursor();
                 foreach ($territories as $territory) {
