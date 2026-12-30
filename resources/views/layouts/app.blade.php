@@ -12,8 +12,9 @@
 @auth
     <div class="shell">
         <aside class="rail">
-            <a class="brand" href="{{ route('events.index') }}"><span class="brand-mark" aria-hidden="true"></span><span>Arquivo de<br>Leilões</span></a>
+            <a class="brand" href="{{ route('dashboard') }}"><span class="brand-mark" aria-hidden="true"></span><span>Arquivo de<br>Leilões</span></a>
             <nav aria-label="Navegação principal">
+                <a href="{{ route('dashboard') }}" @if(request()->routeIs('dashboard')) aria-current="page" @endif>Dashboard</a>
                 <a href="{{ route('events.index') }}" @if(request()->routeIs('events.*', 'properties.*')) aria-current="page" @endif>Pesquisa</a>
                 <a href="{{ route('analytics') }}" @if(request()->routeIs('analytics')) aria-current="page" @endif>Análise</a>
                 @if(Route::has('exports.index'))

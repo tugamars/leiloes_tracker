@@ -12,7 +12,11 @@ Route::middleware('guest')->group(function () {
 
 Route::middleware('auth')->group(function () {
     Route::post('/sair', [SessionController::class, 'destroy'])->name('logout');
-    Route::get('/', [ArchiveController::class, 'index'])->name('events.index');
+    Route::get('/', [ArchiveController::class, 'dashboard'])->name('dashboard');
+    Route::post('/zonas', [App\Http\Controllers\ZoneController::class, 'store'])->name('zones.store');
+    Route::put('/zonas/{id}', [App\Http\Controllers\ZoneController::class, 'store'])->whereNumber('id')->name('zones.update');
+    Route::delete('/zonas/{id}', [App\Http\Controllers\ZoneController::class, 'destroy'])->whereNumber('id')->name('zones.destroy');
+    Route::get('/pesquisa', [ArchiveController::class, 'index'])->name('events.index');
     Route::get('/eventos/{referencia}', [ArchiveController::class, 'event'])->where('referencia', '(LO|NP)[0-9]+')->name('events.show');
     Route::get('/imoveis/{id}', [ArchiveController::class, 'property'])->whereNumber('id')->name('properties.show');
     Route::get('/fotografias/{id}', [ArchiveController::class, 'photo'])->whereNumber('id')->name('photos.show');
