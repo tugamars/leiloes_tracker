@@ -13,6 +13,10 @@
         <h2 id="create-export">Nova exportação</h2>
         <form action="{{ route('exports.store') }}" method="POST" class="stack">
             @csrf
+            @foreach($filters['zonas'] ?? [] as $zone)
+                <input type="hidden" name="filtros[zonas][]" value="{{ $zone }}">
+            @endforeach
+            @if(!empty($filters['zonas']))<p>Zonas da pesquisa selecionadas · {{ count($filters['zonas']) }}</p>@endif
             <label for="formato">Formato</label>
             <select id="formato" name="formato" required>
                 @foreach ($formats as $format)
@@ -30,6 +34,11 @@
                     'tipologia' => ['Código de tipologia', 'number'],
                     'valor_base_min' => ['Valor base mínimo (€)', 'number'],
                     'valor_base_max' => ['Valor base máximo (€)', 'number'],
+                    'lance_min' => ['Lance mínimo (€)', 'number'],
+                    'lance_max' => ['Lance máximo (€)', 'number'],
+                    'preco_m2_min' => ['Mínimo (€/m²)', 'number'],
+                    'preco_m2_max' => ['Máximo (€/m²)', 'number'],
+                    'desconto_min' => ['Desconto mínimo (%)', 'number'],
                     'area_min' => ['Área mínima (m²)', 'number'],
                     'area_max' => ['Área máxima (m²)', 'number'],
                     'fim_de' => ['Fim a partir de', 'date'],

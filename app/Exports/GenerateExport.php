@@ -52,7 +52,8 @@ final class GenerateExport implements ShouldQueue
                 }
 
                 $extractedAt = CarbonImmutable::now('Europe/Lisbon');
-                $query = $search->query($export->filtros)->select('id', ...array_keys(ExportDataset::COLUMNS));
+                $owner = str_starts_with($export->owner, 'web:') ? (int) substr($export->owner, 4) : null;
+                $query = $search->query($export->filtros, $owner)->select('id', ...array_keys(ExportDataset::COLUMNS));
                 $rows = $query->lazyById(1000)->map(ExportDataset::row(...));
 
                 return [$extractedAt, $writer->write($path, $export->formato, $rows)];
