@@ -85,7 +85,7 @@ final class CollectionTest extends TestCase
     {
         Storage::fake('s3');
         config(['collector.enabled' => true, 'leiloes.storage_disk' => 's3', 'collector.media_backlog_limit' => 1]);
-        Http::fake(['*' => Http::response(['list' => [], 'pagination' => ['first' => 0, 'rows' => 12, 'total' => 0]])]);
+        Http::fake(['*' => Http::response(['errors' => false, 'exception' => false, 'list' => [], 'pagination' => ['first' => 0, 'rows' => 12, 'total' => 0]])]);
         app(Tasks::class)->enqueue('media', '123');
 
         $this->artisan('collector:daily')->assertSuccessful();
