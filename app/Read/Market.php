@@ -28,8 +28,8 @@ final class Market
         $urban = (clone $articles)->whereRaw("lower(trim(a.tipo)) in ('urbana','urbano','u')");
         $query->where(fn ($q) => $q->whereExists($urban)->orWhere(fn ($fallback) => $fallback
             ->whereNotExists($articles)->whereExists(fn ($codes) => $codes->from('codigo')
-                ->where('dominio', 'subtipo')->whereColumn('codigo.id', 'evento.subtipo_id')
-                ->whereIn(DB::raw('lower(trim(texto))'), ['moradia', 'apartamento', 'habitação', 'urbano', 'prédio urbano']))));
+            ->where('dominio', 'subtipo')->whereColumn('codigo.id', 'evento.subtipo_id')
+            ->whereIn(DB::raw('lower(trim(texto))'), ['moradia', 'apartamento', 'habitação', 'urbano', 'prédio urbano']))));
     }
 
     public static function comparable(Builder $query): void
@@ -41,7 +41,7 @@ final class Market
     public static function join(Builder $query): void
     {
         self::urban($query);
-        $type = "lower(trim(t.texto))";
+        $type = 'lower(trim(t.texto))';
         $bucket = "case when $type in ('t0','t1') then 'T0 ou T1'
             when $type ~ '^t([4-9]|[1-9][0-9]+)$' then 'T4 ou mais' end";
         $end = "data_fim at time zone 'Europe/Lisbon'";

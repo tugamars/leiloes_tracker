@@ -46,12 +46,12 @@ class DashboardTest extends TestCase
     public function test_zone_union_boundaries_and_ownership(): void
     {
         $this->withoutVite()->actingAs(User::factory()->create());
-        $shape = ['nome' => 'Centro', 'points' => [[0,0],[2,0],[2,2],[0,2]]];
+        $shape = ['nome' => 'Centro', 'points' => [[0, 0], [2, 0], [2, 2], [0, 2]]];
         $id = $this->postJson('/zonas', $shape)->assertOk()->json('id');
-        $other = $this->postJson('/zonas', ['nome' => 'Sul', 'points' => [[1,0],[4,0],[4,2],[1,2]]])->assertOk()->json('id');
+        $other = $this->postJson('/zonas', ['nome' => 'Sul', 'points' => [[1, 0], [4, 0], [4, 2], [1, 2]]])->assertOk()->json('id');
         $this->putJson("/zonas/$id", ['nome' => 'Nova'] + $shape)->assertOk();
-        $this->postJson('/zonas', ['nome' => 'X', 'points' => [[0,0],[1,1],[0,1],[1,0]]])->assertUnprocessable();
-        foreach ([0,1,3,5] as $x) {
+        $this->postJson('/zonas', ['nome' => 'X', 'points' => [[0, 0], [1, 1], [0, 1], [1, 0]]])->assertUnprocessable();
+        foreach ([0, 1, 3, 5] as $x) {
             DB::table('evento')->insert(['referencia' => "LO$x", 'tipo_id' => 1, 'modalidade' => 1, 'latitude' => 1, 'longitude' => $x]);
         }
         $this->get("/pesquisa?zonas[]=$id&zonas[]=$other")->assertOk()->assertViewHas('events', fn ($p) => $p->count() === 3)

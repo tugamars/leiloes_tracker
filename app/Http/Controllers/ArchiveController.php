@@ -4,8 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Read\EventArchive;
 use App\Read\EventSearch;
-use App\Read\Statistics;
 use App\Read\Market;
+use App\Read\Statistics;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
