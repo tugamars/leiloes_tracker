@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Collector\Archive;
+use App\Collector\ArchiveCatalog;
 use App\Collector\Ingest;
 use App\Collector\Media;
 use App\Collector\Signals;
@@ -26,6 +27,26 @@ final class CollectionTest extends TestCase
         config(['collector.process_hmac_key' => 'segredo-exclusivo-do-teste', 'collector.normal_rps' => 1000]);
         Storage::fake('local');
         Http::preventStrayRequests();
+    }
+
+    public function test_catalog_preserves_territories_across_batches(): void
+    {
+        config(['leiloes.storage_disk' => 'local']);
+        foreach (range(100001, 100023) as $code) {
+            DB::table('territorio')->insert([
+                'dicofre' => $code, 'distrito' => 'A', 'concelho' => 'B', 'freguesia' => 'C',
+            ]);
+        }
+
+        $catalog = app(ArchiveCatalog::class);
+        $catalog->snapshot();
+        $codes = [];
+        foreach ($catalog->records() as $record) {
+            if (isset($record->territorio)) {
+                $codes[] = (int) $record->territorio->dicofre;
+            }
+        }
+        self::assertSame(range(100001, 100023), $codes);
     }
 
     public function test_matricial_territory_takes_precedence_over_historical_registry_code(): void

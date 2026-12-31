@@ -24,7 +24,7 @@ final class ArchiveCatalog
                     DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
                 }
                 $territories = DB::table('territorio')->select('dicofre', 'distrito', 'concelho', 'freguesia')
-                    ->selectRaw('ST_AsEWKT(geom) AS geometria')->orderBy('dicofre')->cursor();
+                    ->selectRaw('ST_AsEWKT(geom) AS geometria')->lazyById(10, 'dicofre');
                 foreach ($territories as $territory) {
                     $this->write($stream, ['territorio' => $territory]);
                 }
