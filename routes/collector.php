@@ -10,6 +10,7 @@ use App\Collector\Sweep;
 use App\Collector\Worker;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
@@ -34,13 +35,17 @@ Artisan::command('collector:work {--once} {--max-time=3600} {--lane=all}', funct
         return 1;
     }
     if ($this->option('once')) {
-        $worker->runOne($lane);
+        if (! Cache::has('collector:daily-running')) {
+            $worker->runOne($lane);
+        }
 
         return 0;
     }
     $until = microtime(true) + max(1, (int) $this->option('max-time'));
     while (microtime(true) < $until) {
-        if (! $worker->runOne($lane)) {
+        if (Cache::has('collector:daily-running')) {
+            sleep(2);
+        } elseif (! $worker->runOne($lane)) {
             usleep(300_000);
         }
     }

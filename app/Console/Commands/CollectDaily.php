@@ -32,6 +32,7 @@ final class CollectDaily extends Command
         }
 
         try {
+            Cache::put('collector:daily-running', true, 1800);
             $deadline = microtime(true) + 24 * 60;
             $worker->plan();
             $sweep->start();
@@ -71,6 +72,7 @@ final class CollectDaily extends Command
 
             return self::SUCCESS;
         } finally {
+            Cache::forget('collector:daily-running');
             $lock->release();
         }
     }
