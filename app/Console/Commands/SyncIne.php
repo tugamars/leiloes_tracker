@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use JsonMachine\RecursiveItems;
 use RuntimeException;
 use Throwable;
 
@@ -36,20 +37,17 @@ class SyncIne extends Command
         if (PHP_OS_FAMILY === 'Windows' && defined('CURLSSLOPT_NATIVE_CA')) {
             $client->withOptions(['curl' => [CURLOPT_SSL_OPTIONS => CURLSSLOPT_NATIVE_CA]]);
         }
-        $series = $client
+        $stream = $client
             ->get('https://www.ine.pt/ine/json_indicador/pindica.jsp', [
                 'op' => 2, 'varcd' => $id, 'Dim1' => 'T', 'lang' => 'PT',
-            ])->throw()->json('0');
-        $data = $series['Dados'] ?? null;
-        if (($series['IndicadorCod'] ?? null) !== $id || ! is_array($data)
-            || ! isset($data[$series['UltimoPref'] ?? ''])) {
-            throw new RuntimeException('Resposta incompleta do INE.');
-        }
+            ])->throw()->resource();
+        rewind($stream);
 
         $source = "INE $id NUTS2024";
         $count = 0;
         $write = ! $this->option('dry-run');
-        $process = function () use ($data, $source, $id, $write, &$count) {
+        $process = function () use ($stream, $source, $id, $write, &$count) {
+            $data = $this->quarters($stream, $id);
             foreach ($data as $label => $observations) {
                 if (! preg_match('/^([1-4])\.º Trimestre de (\d{4})$/u', $label, $match)) {
                     throw new RuntimeException("Período desconhecido: $label");
@@ -57,6 +55,7 @@ class SyncIne extends Command
                 $period = "$match[2]-T$match[1]";
                 $rows = [];
                 foreach ($observations as $item) {
+                    $item = iterator_to_array($item);
                     if (! preg_match('/^[A-Z0-9]{3}(\d{4}|\d{6})$/D', $item['geocod'], $geo)
                         || ! is_numeric($item['valor'] ?? null) || $item['valor'] <= 0) {
                         continue;
@@ -82,12 +81,30 @@ class SyncIne extends Command
                     }
                 }
             }
+            return $data->getReturn();
         };
-        if ($write) {
-            DB::transaction($process);
-        } else {
-            $process();
+        $latest = $write ? DB::transaction($process) : $process();
+        $this->info("$source: $count referências até $latest");
+    }
+
+    private function quarters($stream, string $id): \Generator
+    {
+        $metadata = [];
+        $periods = [];
+        foreach (RecursiveItems::fromStream($stream, ['pointer' => '/0']) as $key => $value) {
+            if ($key === 'Dados' && $value instanceof RecursiveItems) {
+                foreach ($value as $label => $observations) {
+                    $periods[$label] = true;
+                    yield $label => $observations;
+                }
+            } elseif ($key === 'IndicadorCod' || $key === 'UltimoPref') {
+                $metadata[$key] = $value;
+            }
         }
-        $this->info("$source: $count referências até ".$series['UltimoPref']);
+        if (($metadata['IndicadorCod'] ?? null) !== $id || ! isset($periods[$metadata['UltimoPref'] ?? ''])) {
+            throw new RuntimeException('Resposta incompleta do INE.');
+        }
+
+        return $metadata['UltimoPref'];
     }
 }
