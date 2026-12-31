@@ -25,11 +25,13 @@ final class Media
             ($pixels = @imagecreatefromstring($data)) === false) {
             throw new SourceFailure('media_invalido', 200);
         }
+        unset($data);
         ob_start();
         try {
             if (! imagewebp($pixels, null, 90)) {
                 throw new SourceFailure('media_invalido', 200);
             }
+            unset($pixels);
             $data = ob_get_contents();
         } finally {
             ob_end_clean();
